@@ -59,6 +59,10 @@ def _create_postgres_checkpointer(db_url: str) -> PostgresSaver:
             f"Could not connect to the checkpoint database configured in {DATABASE_URL_ENV} "
             f"({type(exc).__name__}). Conversation state cannot be persisted."
         ) from None
+    except BaseException:
+        # Unexpected (programming) errors propagate unchanged, but the pool's workers must stop.
+        pool.close()
+        raise
     return saver
 
 
