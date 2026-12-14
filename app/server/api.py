@@ -6,6 +6,7 @@ import time
 import uuid
 from typing import Any, Callable, List, Optional
 
+import anyio
 from fastapi import FastAPI, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
@@ -222,10 +223,12 @@ class _RunStream:
 
 
 class _RunStreamResponse(StreamingResponse):
-    """Closes the run's stream however the response ends.
+    """Streams the run and cancels it as soon as the client disconnects.
 
-    Starlette cancels the response on disconnect without closing its body iterator, so
-    a client that leaves before the first chunk would otherwise never cancel the run.
+    It always listens for the disconnect while streaming. From ASGI spec 2.4 Starlette only
+    notices one when a send fails, which can be a whole node later. Starlette also never
+    closes the body iterator on disconnect, so the stream is closed here however the
+    response ends.
     """
 
     def __init__(self, stream: _RunStream) -> None:
@@ -234,7 +237,21 @@ class _RunStreamResponse(StreamingResponse):
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         try:
-            await super().__call__(scope, receive, send)
+            async with anyio.create_task_group() as task_group:
+
+                async def stream_until_done() -> None:
+                    try:
+                        await self.stream_response(send)
+                    except OSError:
+                        logger.info("Research stream ended: client disconnected")  # spec 2.4 send failure
+                    task_group.cancel_scope.cancel()
+
+                async def stop_on_disconnect() -> None:
+                    await self.listen_for_disconnect(receive)
+                    task_group.cancel_scope.cancel()
+
+                task_group.start_soon(stream_until_done)
+                task_group.start_soon(stop_on_disconnect)
         finally:
             await self._run_stream.aclose()
 
