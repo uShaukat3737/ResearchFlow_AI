@@ -19,6 +19,7 @@ const report: ResearchResult = {
   attempts: 1,
   validation_result: null,
   provider: null,
+  used_mock: true,
   elapsed_ms: 1200,
 };
 

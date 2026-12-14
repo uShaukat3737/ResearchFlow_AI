@@ -37,6 +37,8 @@ export interface ResearchResult {
   validation_result: "sufficient" | "insufficient" | null;
   /** Provider that served the run; null means offline mock data. */
   provider: string | null;
+  /** Some agent used offline fallback logic or canned search results this turn (ADR-009). */
+  used_mock: boolean;
   elapsed_ms: number;
 }
 

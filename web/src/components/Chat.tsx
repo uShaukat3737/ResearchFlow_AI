@@ -242,6 +242,16 @@ export function AssistantTurn({ turn, providers }: AssistantTurnProps) {
   return (
     <article className={`${CARD} border-outline-variant bg-surface-container`}>
       <CardHeader dotClass="bg-secondary" title="RESEARCHFLOW SYNTHESIS" turn={turn} />
+      {result.used_mock && (
+        <p role="note" className="flex items-start gap-gutter-sm rounded-sm border border-tertiary px-gutter-md py-gutter-sm font-body text-body-sm text-on-surface">
+          <Icon name="warning" className="mt-0.5 text-[16px] text-tertiary" />
+          <span>
+            {result.provider
+              ? "Part of this report uses offline fallback data: a live model or web search call failed or is not configured. Verify figures before relying on them."
+              : "Offline demo: this report is built from mock data, not live research."}
+          </span>
+        </p>
+      )}
       <Markdown text={result.message} />
       {result.sources.length > 0 && <SourcesList sources={result.sources} />}
       <footer className="flex flex-wrap items-center justify-between gap-gutter-sm border-t border-outline-variant pt-gutter-sm">
