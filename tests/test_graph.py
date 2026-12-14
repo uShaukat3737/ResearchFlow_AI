@@ -932,3 +932,18 @@ def test_mock_search_results_set_used_mock(monkeypatch):
 
     assert result["research_data"], "the canned results are still returned"
     assert result.get("used_mock") is True
+
+
+def test_synthesis_passes_literal_braces_through_unchanged():
+    """str.format does not re-parse its arguments, so braces in a query or web content need no escaping."""
+    state = {
+        "messages": [HumanMessage("Explain the {revenue} field in Apple's JSON feed")],
+        "research_data": [{"title": "Feed", "url": "https://x.example", "content": 'payload {"revenue": 391}'}],
+    }
+
+    prompts = _capture_prompts("synthesis_agent", state, MagicMock())
+
+    joined = "\n".join(prompts)
+    assert "Explain the {revenue} field" in joined
+    assert 'payload {"revenue": 391}' in joined
+    assert "{{" not in joined and "}}" not in joined
