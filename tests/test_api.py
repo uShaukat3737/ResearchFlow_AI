@@ -239,3 +239,44 @@ def test_result_sources_drop_non_http_urls():
     ])
 
     assert [s["url"] for s in sources] == ["https://example.com/a", ""]
+
+
+class _BlockingGraph(_RecordingGraph):
+    """Holds its run open until released, to overlap two requests deterministically."""
+
+    def __init__(self):
+        super().__init__()
+        import threading
+        self.started = threading.Event()
+        self.release = threading.Event()
+
+    def stream(self, inputs, config, stream_mode):
+        if not self.started.is_set():  # only the first run blocks
+            self.started.set()
+            assert self.release.wait(timeout=10), "test never released the run"
+        yield "updates", {"clarity_agent": {"clarity_status": "clear"}}
+
+
+def test_second_request_on_a_running_thread_is_rejected_with_409():
+    import threading
+
+    graph = _BlockingGraph()
+    with TestClient(create_api(graph_factory=lambda: graph)) as test_client:
+        thread_id = _new_thread(test_client)
+        body = {"thread_id": thread_id, "query": "Apple"}
+        first = {}
+        runner = threading.Thread(target=lambda: first.setdefault("response", test_client.post("/api/research", json=body)))
+        runner.start()
+        assert graph.started.wait(timeout=10)
+
+        overlapping = test_client.post("/api/research", json=body)
+        other_thread = test_client.post("/api/research", json={**body, "thread_id": _new_thread(test_client)})
+
+        graph.release.set()
+        runner.join(timeout=10)
+        after = test_client.post("/api/research", json=body)
+
+    assert overlapping.status_code == 409
+    assert first["response"].status_code == 200
+    assert other_thread.status_code == 200, "other conversations are not blocked"
+    assert after.status_code == 200, "the thread is released when its run ends"
