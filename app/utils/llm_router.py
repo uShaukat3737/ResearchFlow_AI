@@ -1,7 +1,7 @@
 import os
+import sys
 import logging
 from typing import Optional, Tuple
-from google.genai.errors import ClientError
 
 logger = logging.getLogger(__name__)
 
@@ -153,8 +153,10 @@ def classify_llm_error(exc: Exception) -> Optional[str]:
     exc_str = str(exc).lower()
     exc_name = exc.__class__.__name__
     
-    # 1. Handle ClientError from google.genai
-    if isinstance(exc, ClientError):
+    # 1. Handle ClientError from google.genai. Looked up lazily so the Google SDK is only
+    #    required when that provider is used; a ClientError can only exist once its module is loaded.
+    genai_errors = sys.modules.get("google.genai.errors")
+    if genai_errors is not None and isinstance(exc, genai_errors.ClientError):
         code = getattr(exc, "code", 0)
         if code in (401, 403):
             return "LLM authorization failed"
