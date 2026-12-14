@@ -86,3 +86,62 @@ def test_research_streams_stage_events_then_report(client):
     assert result["sources"] and all(s["url"].startswith("https://") for s in result["sources"])
     assert result["provider"] is None, "no configured provider means offline mock data"
     assert isinstance(result["elapsed_ms"], int)
+
+
+def test_clarification_answer_resumes_the_same_thread(client):
+    thread_id = _new_thread(client)
+
+    first = _read_events(client.post("/api/research", json={"thread_id": thread_id, "query": "What are their latest numbers?"}))
+    assert first[-1][0] == "result"
+    assert first[-1][1]["kind"] == "clarification"
+    assert first[-1][1]["message"], "the clarifying question must be shown to the user"
+    assert [data["node"] for name, data in first if name == "stage"] == ["clarity_agent"]
+
+    second = _read_events(client.post("/api/research", json={"thread_id": thread_id, "query": "Microsoft"}))
+    assert second[-1][1]["kind"] == "report"
+    assert "Microsoft" in second[-1][1]["message"]
+
+
+class _RecordingGraph:
+    """Stands in for the compiled graph to observe what an agent would see mid-run."""
+
+    def __init__(self, fail=False):
+        self.fail = fail
+        self.provider_seen_by_node = None
+
+    def get_state(self, config):
+        from types import SimpleNamespace
+        return SimpleNamespace(values={})
+
+    def stream(self, inputs, config, stream_mode):
+        self.provider_seen_by_node = llm_router.get_active_provider()[0]
+        if self.fail:
+            raise KeyError("internal detail that must not reach the client")
+        yield {"clarity_agent": {"clarity_status": "clear"}}
+
+
+def test_requested_provider_applies_to_agents_inside_the_pipeline(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-real-openai")
+    monkeypatch.setenv("GROQ_API_KEY", "gsk-real")
+    graph = _RecordingGraph()
+
+    with TestClient(create_api(graph_factory=lambda: graph)) as test_client:
+        events = _read_events(test_client.post(
+            "/api/research", json={"thread_id": _new_thread(test_client), "query": "Groq please", "provider": "groq"}
+        ))
+
+    assert graph.provider_seen_by_node == "groq"
+    assert events[-1][1]["provider"] == "groq"
+    assert llm_router.get_active_provider()[0] == "openai", "the override must not leak outside the request"
+
+
+def test_pipeline_failure_streams_generic_error_event(monkeypatch):
+    graph = _RecordingGraph(fail=True)
+
+    with TestClient(create_api(graph_factory=lambda: graph)) as test_client:
+        response = test_client.post("/api/research", json={"thread_id": _new_thread(test_client), "query": "Apple"})
+
+    events = _read_events(response)
+    assert events[-1][0] == "error"
+    assert "internal detail" not in response.text
+    assert "Traceback" not in response.text
