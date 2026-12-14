@@ -1,9 +1,10 @@
+import importlib.util
 import os
 import sys
 import logging
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Iterator, Optional, Tuple
+from typing import Iterator, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -17,6 +18,33 @@ PROVIDER_GROQ = "groq"
 # Per-request provider choice. A context variable, unlike os.environ["LLM_PROVIDER"],
 # cannot leak between requests that run concurrently in one server process.
 _provider_override: ContextVar[Optional[str]] = ContextVar("llm_provider_override", default=None)
+
+# Key-based providers in auto-detection priority order, with the env var holding each key.
+PROVIDER_KEY_ENV_VARS = (
+    (PROVIDER_OPENAI, "OPENAI_API_KEY"),
+    (PROVIDER_ANTHROPIC, "ANTHROPIC_API_KEY"),
+    (PROVIDER_GOOGLE, "GEMINI_API_KEY"),
+    (PROVIDER_GROQ, "GROQ_API_KEY"),
+)
+# Set by Vercel; a local Ollama server is never reachable from there.
+VERCEL_ENV = "VERCEL"
+
+
+def _is_real_key(value: str) -> bool:
+    """Empty values, `your_...` templates and `placeholder` count as absent (mock fallback)."""
+    return bool(value) and "your_" not in value and value != "placeholder"
+
+
+def _ollama_available() -> bool:
+    return not os.getenv(VERCEL_ENV) and importlib.util.find_spec("langchain_ollama") is not None
+
+
+def get_configured_providers() -> List[str]:
+    """Providers usable in this environment, in auto-detection priority order."""
+    providers = [name for name, env_var in PROVIDER_KEY_ENV_VARS if _is_real_key(os.getenv(env_var, ""))]
+    if _ollama_available():
+        providers.append(PROVIDER_OLLAMA)
+    return providers
 
 
 @contextmanager
@@ -40,19 +68,19 @@ def get_active_provider() -> Tuple[Optional[str], Optional[str]]:
     
     # 2. Check for OpenAI credentials
     openai_key = os.getenv("OPENAI_API_KEY", "")
-    has_openai = openai_key and "your_" not in openai_key and openai_key != "placeholder"
+    has_openai = _is_real_key(openai_key)
     
     # 3. Check for Anthropic credentials
     anthropic_key = os.getenv("ANTHROPIC_API_KEY", "")
-    has_anthropic = anthropic_key and "your_" not in anthropic_key and anthropic_key != "placeholder"
+    has_anthropic = _is_real_key(anthropic_key)
     
     # 4. Check for Google credentials
     google_key = os.getenv("GEMINI_API_KEY", "")
-    has_google = google_key and "your_" not in google_key and google_key != "placeholder"
+    has_google = _is_real_key(google_key)
     
     # 5. Check for Groq credentials
     groq_key = os.getenv("GROQ_API_KEY", "")
-    has_groq = groq_key and "your_" not in groq_key and groq_key != "placeholder"
+    has_groq = _is_real_key(groq_key)
     
     # Resolve override if specified
     if override == PROVIDER_OLLAMA:
