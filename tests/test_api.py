@@ -34,3 +34,15 @@ def test_providers_endpoint_lists_configured_providers_with_default(monkeypatch,
     assert all(p["label"] for p in body["providers"])
     assert body["default"] == "anthropic"
     assert "sk-ant-real" not in response.text, "API keys must never be returned"
+
+
+def test_sessions_endpoint_issues_distinct_uuid4_thread_ids(client):
+    import uuid
+
+    first = client.post("/api/sessions")
+    second = client.post("/api/sessions")
+
+    assert first.status_code == second.status_code == 201
+    ids = [first.json()["thread_id"], second.json()["thread_id"]]
+    assert all(uuid.UUID(i).version == 4 for i in ids)
+    assert ids[0] != ids[1]
