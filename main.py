@@ -8,6 +8,7 @@ from langchain_core.messages import HumanMessage, AIMessage
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 
 from app.graph.builder import create_research_graph
+from app.memory.checkpoint import CheckpointerUnavailableError
 
 def print_banner():
     print("=" * 65)
@@ -47,7 +48,11 @@ def main():
     select_llm_provider()
     
     # Initialize the compiled LangGraph workflow
-    graph = create_research_graph()
+    try:
+        graph = create_research_graph()
+    except CheckpointerUnavailableError as e:
+        print(f"\nCannot start: {e}", file=sys.stderr)
+        sys.exit(1)
 
     
     # Session thread ID — unique per process start to prevent state bleed (ADR-005)
