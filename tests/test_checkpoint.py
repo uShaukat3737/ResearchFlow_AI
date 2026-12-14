@@ -16,3 +16,43 @@ def test_get_checkpointer_falls_back_to_memory_saver_without_real_database_url(m
 
     assert isinstance(saver, MemorySaver)
     assert saver is not checkpoint.get_checkpointer(), "each call must return an isolated MemorySaver"
+
+
+class _FakePool:
+    def __init__(self, conninfo, **options):
+        self.conninfo = conninfo
+        self.options = options
+        self.waited_with = None
+
+    def wait(self, timeout):
+        self.waited_with = timeout
+
+
+class _FakePostgresSaver:
+    def __init__(self, conn):
+        self.conn = conn
+        self.setup_called = False
+
+    def setup(self):
+        self.setup_called = True
+
+
+def test_get_checkpointer_uses_pooled_postgres_saver_when_database_url_set(monkeypatch):
+    from psycopg.rows import dict_row
+    from psycopg_pool import ConnectionPool
+
+    db_url = "postgresql://user:secret@db.example.com/research"
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    monkeypatch.setattr(checkpoint, "ConnectionPool", _FakePool)
+    monkeypatch.setattr(checkpoint, "PostgresSaver", _FakePostgresSaver)
+
+    saver = checkpoint.get_checkpointer()
+
+    assert isinstance(saver, _FakePostgresSaver)
+    assert saver.setup_called, "PostgresSaver.setup() must create the checkpoint tables"
+    pool = saver.conn
+    assert pool.conninfo == db_url
+    assert pool.options["kwargs"] == {"autocommit": True, "prepare_threshold": None, "row_factory": dict_row}
+    assert pool.options["max_size"] <= 2, "serverless instances must hold few connections"
+    assert pool.options["check"] == ConnectionPool.check_connection, "stale connections from frozen instances must be replaced"
+    assert pool.waited_with is not None, "pool must verify connectivity before the graph runs"
