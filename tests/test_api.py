@@ -492,3 +492,18 @@ def test_run_past_its_deadline_stops_before_the_next_node_with_a_timeout_error(m
 
     assert graph.nodes_run == ["clarity_agent"]
     assert events[-1] == ("error", {"message": api_module.RUN_TIMEOUT_MESSAGE})
+
+
+def test_result_reports_whether_the_run_used_mock_data(client):
+    """ADR-009: the UI must be able to tell a live report from one built on fallback data."""
+    with TestClient(create_api(graph_factory=_ForeignCheckpointGraph)) as live_client:
+        live = _read_events(live_client.post(
+            "/api/research", json={"thread_id": _new_thread(live_client), "query": "Apple"}
+        ))[-1]
+    offline = _read_events(client.post(
+        "/api/research", json={"thread_id": _new_thread(client), "query": "Provide an earnings report on Microsoft"}
+    ))[-1]
+
+    assert live[0] == offline[0] == "result"
+    assert live[1]["used_mock"] is False
+    assert offline[1]["used_mock"] is True, "no keys are configured, so every agent used its fallback"
