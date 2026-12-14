@@ -17,6 +17,8 @@ class ClarityAnalysis(BaseModel):
 def run_clarity_agent(state: ResearchAssistantState) -> dict:
     """
     Clarity Agent node. Decides if the current request is clear or needs clarification.
+    FALLBACK: uses the _has_named_subject heuristic when no LLM is configured or its call
+    fails transiently, and flags the turn with used_mock (ADR-009).
     """
     # 1. Circuit breaker: if we are already in degraded mode, bypass immediately
     if state.get("degraded_mode"):
@@ -66,12 +68,13 @@ def run_clarity_agent(state: ResearchAssistantState) -> dict:
     has_subject = _has_named_subject(messages)
 
     if has_subject:
-        return {"clarity_status": "clear"}
+        return {"clarity_status": "clear", "used_mock": True}
 
     clarif_msg = "Could you please specify which company or business topic you are interested in analyzing?"
     return {
         "clarity_status": "needs_clarification",
         "messages": [AIMessage(content=clarif_msg)],
+        "used_mock": True,
     }
 
 

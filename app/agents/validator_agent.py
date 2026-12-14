@@ -18,6 +18,8 @@ class ValidationAnalysis(BaseModel):
 def run_validator_agent(state: ResearchAssistantState) -> dict:
     """
     Validator Agent node. Checks gathered data sufficiency and suggests improvements.
+    FALLBACK: when no LLM is configured or its call fails transiently, flags attempt 1 as
+    insufficient and later attempts as sufficient, and sets used_mock (ADR-009).
     """
     # 1. Circuit breaker: if we are already in degraded mode, bypass immediately
     if state.get("degraded_mode"):
@@ -76,11 +78,13 @@ def run_validator_agent(state: ResearchAssistantState) -> dict:
         logger.info(f"Validator Agent: Flagging research as insufficient (Attempt {attempts}). Triggering retry loop.")
         return {
             "validation_result": "insufficient",
-            "validator_feedback": feedback
+            "validator_feedback": feedback,
+            "used_mock": True,
         }
     else:
         logger.info("Validator Agent: Research is sufficient. Proceeding to synthesis.")
         return {
             "validation_result": "sufficient",
-            "validator_feedback": None
+            "validator_feedback": None,
+            "used_mock": True,
         }

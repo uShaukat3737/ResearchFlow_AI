@@ -30,6 +30,7 @@ def build_initial_inputs(query: str, is_clarification: bool) -> dict:
                 "validation_result": None,
                 "validator_feedback": None,
                 "degraded_mode": None,
+                "used_mock": False,
             }
         )
     return inputs

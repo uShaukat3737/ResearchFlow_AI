@@ -98,7 +98,8 @@ def main():
                     "confidence_score": 0,
                     "validation_result": None,
                     "validator_feedback": None,
-                    "degraded_mode": None
+                    "degraded_mode": None,
+                    "used_mock": False,
                 })
 
             

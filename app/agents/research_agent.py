@@ -20,6 +20,8 @@ class ResearchEvaluation(BaseModel):
 def run_research_agent(state: ResearchAssistantState) -> dict:
     """
     Research Agent node. Runs target searches and self-evaluates confidence.
+    FALLBACK: without a working LLM, searches the raw query and scores confidence by
+    keyword, and sets used_mock (ADR-009).
     """
     # 1. Circuit breaker: if we are already in degraded mode, bypass immediately
     if state.get("degraded_mode"):
@@ -41,6 +43,8 @@ def run_research_agent(state: ResearchAssistantState) -> dict:
 
 
     llm = get_llm(temperature=0.0, is_synthesis=False)
+    # Agents only ever write used_mock=True, so a live node cannot hide an earlier fallback (ADR-009)
+    used_mock = llm is None
 
     # Step 1: Formulate search query.
     search_query = str(latest_query)
@@ -62,6 +66,7 @@ def run_research_agent(state: ResearchAssistantState) -> dict:
                     "attempts": attempts + 1
                 }
             logger.warning(f"Research Agent query formulation failed, using direct query: {e}")
+            used_mock = True
     else:
         # In mock mode, append feedback so the captured query differs from bare user query
         actual_feedback = state.get("validator_feedback")
@@ -78,8 +83,9 @@ def run_research_agent(state: ResearchAssistantState) -> dict:
     new_attempts = attempts + 1
 
     # Step 3: Self-evaluate confidence score (0-10) using LLM
+    mock_flag = {"used_mock": True} if used_mock else {}
     if not deduped_new:
-        return {"research_data": updated_data, "attempts": new_attempts, "confidence_score": 0}
+        return {"research_data": updated_data, "attempts": new_attempts, "confidence_score": 0, **mock_flag}
 
     confidence_score = 5
     if llm is not None:
@@ -105,6 +111,7 @@ def run_research_agent(state: ResearchAssistantState) -> dict:
                     "confidence_score": 0
                 }
             logger.warning(f"Research Agent self-evaluation failed, using fallback: {e}")
+            mock_flag = {"used_mock": True}
             if any(kw in search_query.lower() for kw in ["microsoft", "apple", "nvidia"]):
                 confidence_score = 8
     else:
@@ -117,5 +124,6 @@ def run_research_agent(state: ResearchAssistantState) -> dict:
     return {
         "research_data": updated_data,
         "attempts": new_attempts,
-        "confidence_score": confidence_score
+        "confidence_score": confidence_score,
+        **mock_flag,
     }

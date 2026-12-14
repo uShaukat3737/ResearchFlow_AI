@@ -13,7 +13,8 @@ def run_synthesis_agent(state: ResearchAssistantState) -> dict:
     """
     Synthesis Agent node. Creates a business research report from retrieved data.
     FALLBACK: when no API key is present, builds a data-driven report from research_data
-    without injecting any hardcoded facts or boilerplate.
+    without injecting any hardcoded facts or boilerplate. The same fallback runs when the
+    LLM call fails transiently; both set used_mock (ADR-009).
     """
     # 1. Circuit breaker: if we are in degraded mode, output the specific error message
     degraded = state.get("degraded_mode")
@@ -95,7 +96,7 @@ This report presents findings on **{subject_title}** based on web research retri
 ---
 *Report synthesized by **ResearchFlow AI Multi-Agent Network**.*"""
 
-    return {"messages": [AIMessage(content=report_content.strip())]}
+    return {"messages": [AIMessage(content=report_content.strip())], "used_mock": True}
 
 
 def _extract_quantitative_lines(research_data: list) -> list:

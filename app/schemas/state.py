@@ -27,3 +27,7 @@ class ResearchAssistantState(TypedDict):
     # Circuit-breaker state indicator when live LLM API returns quota or billing blocks
     degraded_mode: Optional[str]
 
+    # True when any agent this turn used offline fallback logic or mock search results
+    # instead of a live call. Agents only write True; new queries reset it (ADR-009).
+    used_mock: bool
+
