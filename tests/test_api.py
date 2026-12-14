@@ -145,3 +145,22 @@ def test_pipeline_failure_streams_generic_error_event(monkeypatch):
     assert events[-1][0] == "error"
     assert "internal detail" not in response.text
     assert "Traceback" not in response.text
+
+
+@pytest.mark.parametrize(
+    "payload, status",
+    [
+        ({"query": "Apple", "provider": "anthropic"}, 400),  # not configured in this environment
+        ({"query": "Apple", "thread_id": "../../etc"}, 422),
+        ({"query": "   "}, 422),
+        ({"query": "x" * 4001}, 422),
+    ],
+    ids=["unconfigured-provider", "non-uuid-thread", "blank-query", "oversized-query"],
+)
+def test_research_rejects_invalid_requests(client, payload, status):
+    body = {"thread_id": _new_thread(client), **payload}
+
+    response = client.post("/api/research", json=body)
+
+    assert response.status_code == status
+    assert response.headers["content-type"].startswith("application/json")
