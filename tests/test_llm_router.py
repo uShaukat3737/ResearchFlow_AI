@@ -41,3 +41,30 @@ def test_ollama_is_offered_only_locally_when_installed(monkeypatch, on_vercel, i
     monkeypatch.setattr("importlib.util.find_spec", lambda name: object() if installed else None)
 
     assert (llm_router.PROVIDER_OLLAMA in llm_router.get_configured_providers()) is expected
+
+
+# Each SDK names its per-request timeout differently.
+_TIMEOUT_FIELDS = {
+    llm_router.PROVIDER_OPENAI: "request_timeout",
+    llm_router.PROVIDER_GROQ: "request_timeout",
+    llm_router.PROVIDER_ANTHROPIC: "default_request_timeout",
+    llm_router.PROVIDER_GOOGLE: "timeout",
+}
+
+
+@pytest.mark.parametrize("provider, env_var", [
+    (llm_router.PROVIDER_OPENAI, "OPENAI_API_KEY"),
+    (llm_router.PROVIDER_ANTHROPIC, "ANTHROPIC_API_KEY"),
+    (llm_router.PROVIDER_GOOGLE, "GEMINI_API_KEY"),
+    (llm_router.PROVIDER_GROQ, "GROQ_API_KEY"),
+])
+@pytest.mark.parametrize("is_synthesis", [False, True])
+def test_llm_clients_have_bounded_timeouts_and_retries(monkeypatch, provider, env_var, is_synthesis):
+    """A hung provider must fail fast enough for the run to finish inside the function limit."""
+    monkeypatch.setenv(env_var, "key-for-construction-only")
+    expected = llm_router.SYNTHESIS_REQUEST_TIMEOUT_SECONDS if is_synthesis else llm_router.LLM_REQUEST_TIMEOUT_SECONDS
+
+    llm = llm_router.get_llm(is_synthesis=is_synthesis)
+
+    assert getattr(llm, _TIMEOUT_FIELDS[provider]) == expected
+    assert llm.max_retries == llm_router.LLM_MAX_RETRIES
