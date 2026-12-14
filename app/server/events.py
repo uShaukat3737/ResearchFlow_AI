@@ -71,5 +71,7 @@ def build_result(state_values: Dict[str, Any], provider: Optional[str], elapsed_
         "attempts": state_values.get("attempts") if is_report else None,
         "validation_result": state_values.get("validation_result") if is_report else None,
         "provider": provider,
+        # Any agent fell back to offline logic or canned search results this turn (ADR-009)
+        "used_mock": bool(state_values.get("used_mock")),
         "elapsed_ms": elapsed_ms,
     }
