@@ -26,3 +26,18 @@ def test_cli_reports_checkpointer_failure_without_traceback(monkeypatch, capsys)
     assert exc_info.value.code == 1
     assert FRIENDLY_REASON in out.err
     assert "Traceback" not in out.out + out.err
+
+
+def test_streamlit_reports_checkpointer_failure_without_traceback(monkeypatch):
+    from streamlit.testing.v1 import AppTest
+
+    import app.graph.builder as builder
+
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *args, **kwargs: None)
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    monkeypatch.setattr(builder, "create_research_graph", _raise_unavailable)
+
+    at = AppTest.from_file("../streamlit_app.py", default_timeout=30).run()
+
+    assert not at.exception, [e.message for e in at.exception]
+    assert any(FRIENDLY_REASON in e.value for e in at.error)
