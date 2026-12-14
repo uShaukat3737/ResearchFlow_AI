@@ -5,6 +5,10 @@ from tavily import TavilyClient
 
 logger = logging.getLogger(__name__)
 
+# A hung search falls back instead of running into the serverless function limit
+# (budgeted with RUN_DEADLINE_SECONDS in app/server/api.py).
+TAVILY_TIMEOUT_SECONDS = 15.0
+
 def exec_tavily_search(query: str) -> List[Dict[str, Any]]:
     """
     Executes a web search using the Tavily API.
@@ -18,7 +22,7 @@ def exec_tavily_search(query: str) -> List[Dict[str, Any]]:
         try:
             client = TavilyClient(api_key=api_key)
             # Fetch up to 5 results
-            response = client.search(query=query, max_results=5)
+            response = client.search(query=query, max_results=5, timeout=TAVILY_TIMEOUT_SECONDS)
             results = response.get("results", [])
             if results:
                 return [
