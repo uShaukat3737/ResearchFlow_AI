@@ -32,9 +32,11 @@ VERCEL_ENV = "VERCEL"
 # Per-request limits for hosted providers. A hung call fails over to the agent's fallback
 # instead of running into the serverless function limit; app/server/api.py budgets a whole
 # run against these (RUN_DEADLINE_SECONDS). Synthesis writes the long report, so it gets more.
+# No SDK retries: before retrying, the SDKs sleep for the server's Retry-After (up to 60s),
+# which no timeout bounds. A failed call goes to the agent's flagged fallback instead (ADR-009).
 LLM_REQUEST_TIMEOUT_SECONDS = 20.0
 SYNTHESIS_REQUEST_TIMEOUT_SECONDS = 45.0
-LLM_MAX_RETRIES = 1
+LLM_MAX_RETRIES = 0
 
 
 def _is_real_key(value: str) -> bool:

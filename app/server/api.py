@@ -54,10 +54,11 @@ SSE_HEARTBEAT_SECONDS = 15.0
 SSE_HEARTBEAT = ": keep-alive\n\n"
 SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 # No new node starts after this many seconds. A node already running is bounded by its own
-# timeouts (llm_router.*_TIMEOUT_SECONDS, tavily_search.TAVILY_TIMEOUT_SECONDS): the slowest,
-# research, makes three LLM calls of up to 2 x 20s plus a 15s search, about 135s. So a run
-# ends within about 150 + 135 = 285s, under vercel.json's maxDuration of 300.
-RUN_DEADLINE_SECONDS = 150.0
+# timeouts (llm_router.*_TIMEOUT_SECONDS, tavily_search.TAVILY_TIMEOUT_SECONDS, no retries):
+# the slowest, research, makes three LLM calls of up to 20s plus a 15s search, 75s. So a run
+# ends within about 200 + 75 = 275s, under vercel.json's maxDuration of 300
+# (test_worst_case_run_fits_inside_the_vercel_function_limit).
+RUN_DEADLINE_SECONDS = 200.0
 PIPELINE_FAILURE_MESSAGE = "The research pipeline failed unexpectedly. Please try again."
 STORAGE_UNAVAILABLE_MESSAGE = "Conversation storage is temporarily unavailable. Please try again shortly."
 PROVIDER_NOT_CONFIGURED_MESSAGE = "The requested provider is not configured."
