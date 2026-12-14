@@ -14,8 +14,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 # Run the app (interactive CLI)
 .venv/bin/python main.py
 
-# Install dependencies into venv
-.venv/bin/pip install -r requirements.txt
+# Install dependencies into venv (requirements-dev.txt = runtime requirements.txt + pytest, streamlit)
+.venv/bin/pip install -r requirements-dev.txt
 ```
 
 > The IDE uses system Python — always prefix test and run commands with `.venv/bin/python -m` to pick up installed packages. IDE "Cannot find module" errors for `langchain_core`, `langchain_google_genai`, `google.genai` etc. are false positives.
@@ -30,6 +30,7 @@ ANTHROPIC_API_KEY=sk-ant-... # Alternative provider (claude-3-5-haiku; synthesis
 GEMINI_API_KEY=AIza...       # Alternative provider (gemini-2.0-flash)
 TAVILY_API_KEY=tvly-...      # Used by the Research Agent for web search
 LLM_PROVIDER=openai          # Override provider selection (openai, anthropic, google)
+DATABASE_URL=postgresql://... # Optional: durable PostgresSaver checkpointer (ADR-007); MemorySaver when absent
 ```
 
 Any key value containing `"your_"` or equal to `"placeholder"` is treated as absent and triggers mock fallback.

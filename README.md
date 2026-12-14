@@ -121,8 +121,8 @@ python3 -m venv .venv
 # Activate the Environment
 source .venv/bin/activate  # Windows: .venv\Scripts\activate
 
-# Install Dependencies
-pip install -r requirements.txt
+# Install Dependencies (runtime + test/UI tools; deployments use requirements.txt only)
+pip install -r requirements-dev.txt
 ```
 
 ### 3. Setting Up Your Local Model (Optional)
@@ -146,6 +146,10 @@ GROQ_API_KEY=gsk_your_groq_key_here
 
 # Tavily Web Search API Key (Used for live web crawling)
 TAVILY_API_KEY=tvly-your_tavily_key_here
+
+# Optional: Postgres for durable conversation state (needed on serverless hosts such as Vercel).
+# Leave unset to keep state in memory.
+# DATABASE_URL=postgresql://user:password@host/db
 ```
 *Note: Any key left as a blank placeholder or set as `"placeholder"` automatically triggers graceful mock fallbacks so you can play with the graph fully offline!*
 

@@ -1,12 +1,17 @@
+# Runtime dependencies (deployed). Development/test tools live in requirements-dev.txt.
 langgraph>=0.0.30
-langchain>=0.1.0
 langchain-core>=0.1.30
-langchain-community>=0.0.28
-langchain-google-genai>=1.0.0
-langchain-openai>=0.1.0
-langchain-anthropic>=0.1.0
 pydantic>=2.0.0
 python-dotenv>=1.0.0
 tavily-python>=0.3.0
-pytest>=7.0.0
-streamlit>=1.35.0
+
+# Durable checkpointer, used when DATABASE_URL is set (ADR-007)
+langgraph-checkpoint-postgres>=3.0.0
+psycopg[binary]>=3.2.0
+psycopg-pool>=3.2.0
+
+# LLM providers: imported lazily, so a deployment may drop the ones it does not use.
+# langchain-openai also serves the Groq provider.
+langchain-openai>=0.1.0
+langchain-anthropic>=0.1.0
+langchain-google-genai>=1.0.0

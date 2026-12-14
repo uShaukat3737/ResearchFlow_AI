@@ -1,0 +1,16 @@
+# Keep the deployed Python function bundle small: exclude dev-only and local-only files.
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+.env.*
+.claude/
+tests/
+app/screenshots/
+plan.md
+test_condensation.py
+requirements-dev.txt
+# Local entry points that are not part of the web deployment
+main.py
+streamlit_app.py
