@@ -50,6 +50,8 @@ SSE_HEARTBEAT_SECONDS = 15.0
 SSE_HEARTBEAT = ": keep-alive\n\n"
 SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 PIPELINE_FAILURE_MESSAGE = "The research pipeline failed unexpectedly. Please try again."
+STORAGE_UNAVAILABLE_MESSAGE = "Conversation storage is temporarily unavailable. Please try again shortly."
+PROVIDER_NOT_CONFIGURED_MESSAGE = "The requested provider is not configured."
 
 
 class ProviderOption(BaseModel):
@@ -78,6 +80,14 @@ class ResearchRequest(BaseModel):
         value = value.strip()
         if not value:
             raise ValueError("query must not be blank")
+        return value
+
+    @field_validator("thread_id")
+    @classmethod
+    def _thread_id_is_uuid4(cls, value: uuid.UUID) -> uuid.UUID:
+        # Only random (v4) ids, as /api/sessions issues: predictable ids could collide across users.
+        if value.version != 4:
+            raise ValueError("thread_id must be a version 4 UUID")
         return value
 
 
@@ -171,13 +181,13 @@ def create_api(graph_factory: Callable[[], Any] = create_research_graph) -> Fast
     @api.post("/api/research")
     async def research(request: ResearchRequest) -> StreamingResponse:
         if request.provider is not None and request.provider not in get_configured_providers():
-            raise HTTPException(status_code=400, detail=f"Provider '{request.provider}' is not configured.")
+            raise HTTPException(status_code=400, detail=PROVIDER_NOT_CONFIGURED_MESSAGE)
         try:
             graph = await run_in_threadpool(get_graph)
         except CheckpointerUnavailableError as exc:
-            # The message names the failure class only, never DATABASE_URL contents (ADR-007).
-            # Nothing is cached, so the next request retries the connection.
-            raise HTTPException(status_code=503, detail=str(exc)) from None
+            # Specifics go to the server log only; nothing is cached, so the next request retries.
+            logger.error("Research unavailable: %s", exc)
+            raise HTTPException(status_code=503, detail=STORAGE_UNAVAILABLE_MESSAGE) from None
         return StreamingResponse(_research_events(graph, request), media_type="text/event-stream", headers=SSE_HEADERS)
 
     return api
