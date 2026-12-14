@@ -6,7 +6,8 @@ python-dotenv>=1.0.0
 fastapi>=0.110.0
 # Imported directly by app/server/api.py (task group for disconnect detection)
 anyio>=4.0.0
-tavily-python>=0.3.0
+# 0.6.0 is the first release whose search() applies a request timeout (TAVILY_TIMEOUT_SECONDS)
+tavily-python>=0.6.0
 
 # Durable checkpointer, used when DATABASE_URL is set (ADR-007)
 langgraph-checkpoint-postgres>=3.0.0
