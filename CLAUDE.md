@@ -118,4 +118,4 @@ Always write a failing test before any implementation. Run `.venv/bin/python -m 
 
 ### Test Count
 
-153 tests covering: state schema contracts, all 4 agent unit tests (including auth error propagation, mock fallback and its `used_mock` signal, edge cases), routing logic, integration end-to-end paths, thread isolation, prompt security delimiters, the Postgres checkpointer, LLM/search timeouts, and the HTTP API (streaming, concurrency guards, deadlines, client disconnects).
+164 tests covering: state schema contracts, all 4 agent unit tests (including auth error propagation, mock fallback and its `used_mock` signal, edge cases), routing logic, integration end-to-end paths, thread isolation, prompt security delimiters, the Postgres checkpointer, LLM/search timeouts, and the HTTP API (streaming, concurrency guards, deadlines, client disconnects).
