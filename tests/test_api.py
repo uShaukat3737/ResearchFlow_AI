@@ -336,10 +336,11 @@ def test_cancelled_run_stops_before_the_next_node():
         emitted.append(chunk)
         cancelled.set()  # the client goes away right after the first event
 
-    _run_research(graph, "4f0c4e8e-0f0a-4c3e-9f7d-1f2b3c4d5e6f", "Apple", None, emit, cancelled)
+    final_chunk = _run_research(graph, "4f0c4e8e-0f0a-4c3e-9f7d-1f2b3c4d5e6f", "Apple", None, emit, cancelled)
 
     assert graph.nodes_run == ["clarity_agent"]
-    assert not any("event: result" in chunk for chunk in emitted), "no result for an abandoned run"
+    assert final_chunk is None, "no result for an abandoned run"
+    assert not any("event: result" in chunk for chunk in emitted)
 
 
 def test_run_after_a_cancelled_run_restarts_cleanly_on_the_same_thread():
@@ -359,11 +360,13 @@ def test_run_after_a_cancelled_run_restarts_cleanly_on_the_same_thread():
 
     _run_research(graph, thread_id, "Provide an earnings report on Microsoft", None, cancel_after_clarity, cancelled)
     chunks = []
-    _run_research(graph, thread_id, "Provide an earnings report on Apple", None, chunks.append, threading.Event())
+    final_chunk = _run_research(
+        graph, thread_id, "Provide an earnings report on Apple", None, chunks.append, threading.Event()
+    )
 
     started = [c.split('"node": "')[1].split('"')[0] for c in chunks if c.startswith("event: stage_started")]
     assert started == ["clarity_agent", "research_agent", "synthesis_agent"]
-    assert "Apple" in chunks[-1]
+    assert final_chunk.startswith("event: result") and "Apple" in final_chunk
 
 
 def test_runs_beyond_the_per_instance_cap_are_rejected_with_429(monkeypatch):

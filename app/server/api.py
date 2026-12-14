@@ -109,11 +109,13 @@ def _run_research(
     provider: Optional[str],
     emit: Callable[[str], None],
     cancelled: threading.Event,
-) -> None:
-    """Runs one turn of the pipeline, emitting SSE chunks. Executes in a worker thread.
+) -> Optional[str]:
+    """Runs one turn of the pipeline in a worker thread, emitting progress SSE chunks.
 
-    Stops before the next node once `cancelled` is set (the client disconnected): the node
-    already running finishes, and the checkpoint stays at the last completed node.
+    Returns the final chunk (result or error) instead of emitting it, so the caller can
+    release the run's thread and slot before the client learns the run is over. Returns
+    None once `cancelled` is set (the client disconnected): the node already running
+    finishes, and the checkpoint stays at the last completed node.
     """
     started = time.monotonic()
     config = {"configurable": {"thread_id": thread_id}}
@@ -140,19 +142,18 @@ def _run_research(
                 # Leaving the loop closes the stream generator, so no further node starts.
                 if cancelled.is_set():
                     logger.info("Research run cancelled: client disconnected")
-                    return
+                    return None
                 if time.monotonic() - started > RUN_DEADLINE_SECONDS:
                     logger.warning("Research run stopped: exceeded its %ss deadline", RUN_DEADLINE_SECONDS)
-                    emit(format_sse(EVENT_ERROR, {"message": RUN_TIMEOUT_MESSAGE}))
-                    return
+                    return format_sse(EVENT_ERROR, {"message": RUN_TIMEOUT_MESSAGE})
             active_provider = get_active_provider()[0]
         elapsed_ms = int((time.monotonic() - started) * 1000)
-        emit(format_sse(EVENT_RESULT, build_result(run_values, active_provider, elapsed_ms)))
+        return format_sse(EVENT_RESULT, build_result(run_values, active_provider, elapsed_ms))
     except Exception:
         # This thread is the request's top-level boundary: the full trace goes to the
         # server log and the client receives a generic message without internals.
         logger.exception("Research pipeline failed")
-        emit(format_sse(EVENT_ERROR, {"message": PIPELINE_FAILURE_MESSAGE}))
+        return format_sse(EVENT_ERROR, {"message": PIPELINE_FAILURE_MESSAGE})
 
 
 def _start_research(graph: Any, request: ResearchRequest, on_finish: Callable[[], None]) -> "_RunStream":
@@ -172,11 +173,18 @@ def _start_research(graph: Any, request: ResearchRequest, on_finish: Callable[[]
             logger.warning("Research event dropped: the event loop closed before the run finished")
 
     def worker() -> None:
+        final_chunk: Optional[str] = None
         try:
-            _run_research(graph, str(request.thread_id), request.query, request.provider, emit, cancelled)
+            final_chunk = _run_research(graph, str(request.thread_id), request.query, request.provider, emit, cancelled)
         finally:
-            on_finish()
-            emit(None)
+            try:
+                # Released before the final chunk, so a client that sends its next turn the
+                # moment the result arrives never finds this run still holding its thread.
+                on_finish()
+            finally:
+                if final_chunk is not None:
+                    emit(final_chunk)
+                emit(None)
 
     # A dedicated thread (not the request's threadpool) keeps the provider override
     # in one context for the whole synchronous graph run.
