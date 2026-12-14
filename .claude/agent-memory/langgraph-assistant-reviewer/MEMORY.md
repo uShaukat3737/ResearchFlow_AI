@@ -1,1 +1,2 @@
 - [Checkpointer review 2026-12-14](checkpointer-review-2026-12-14.md) — open LOW/INFO items: classify_llm_error substring matching, thread_id trust in the API, pooler pipeline mode
+- [API review 2026-12-14](api-review-2026-12-14.md) — open items: no auth/rate limit, used_mock signal, release-before-result race, synthesis brace doubling, llm_router condensation escaping
