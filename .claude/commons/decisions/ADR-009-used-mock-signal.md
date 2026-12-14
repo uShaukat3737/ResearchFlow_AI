@@ -23,7 +23,9 @@ Add `used_mock: bool` to `ResearchAssistantState`. It is True when any agent in 
 - Mock search results carry `is_mock: True` (`tavily_search.MOCK_RESULT_FLAG`). `research_agent` sets `used_mock` when any result it adds is mock. A per-result flag, rather than a changed return type, keeps `exec_tavily_search`'s contract and its test doubles unchanged.
 - The API's result event carries `used_mock`. The web UI shows a warning on the report when it is True.
 
-The query-condensation heuristic in `resolve_query_context` does not set the flag. It rewrites the query; it does not produce findings.
+The query-condensation heuristic in `resolve_query_context` also counts as a fallback. This was amended after review: the search and the report are built on the query it produces, so a heuristic rewrite after a failed LLM call changes the findings. `resolve_query_context_with_fallback` reports it, and the research and synthesis agents set `used_mock` from it. A single-message conversation needs no rewrite and is never flagged.
+
+`used_mock` is also reset on clarification turns, so the checkpoint never keeps a stale True from the clarifying question. The answer is produced by this turn's nodes, which run again from clarity.
 
 ## Alternatives Considered
 
