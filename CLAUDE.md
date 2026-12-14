@@ -74,6 +74,7 @@ An API-failure circuit breaker triggers if an unrecoverable LLM quota limit or a
 | `validator_feedback` | `Optional[str]` | validator_agent | Injected into next search query |
 | `research_data` | `List[Dict]` | research_agent | Accumulated deduplicated results |
 | `degraded_mode` | `Optional[str]` | any agent | Signals unrecoverable quota/billing/auth limits |
+| `used_mock` | `bool` | any agent (True only) | Offline fallback or canned search results used this turn; reset per new query (ADR-009) |
 
 ### Agents (`app/agents/`)
 
@@ -117,4 +118,4 @@ Always write a failing test before any implementation. Run `.venv/bin/python -m 
 
 ### Test Count
 
-63 tests covering: state schema contracts, all 4 agent unit tests (including auth error propagation, mock fallback, edge cases), routing logic, integration end-to-end paths, thread isolation, and prompt security delimiters.
+153 tests covering: state schema contracts, all 4 agent unit tests (including auth error propagation, mock fallback and its `used_mock` signal, edge cases), routing logic, integration end-to-end paths, thread isolation, prompt security delimiters, the Postgres checkpointer, LLM/search timeouts, and the HTTP API (streaming, concurrency guards, deadlines, client disconnects).

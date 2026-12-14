@@ -23,6 +23,9 @@ Add `escape_prompt_delimiters(text)` in `app/prompts/sanitize.py`. It replaces `
 - `research_agent`: query, validator feedback, search results
 - `validator_agent`: query, research data
 - `synthesis_agent`: query, research data
+- `llm_router.resolve_query_context`: the conversation transcript (user turns and earlier reports), now delimited by `<conversation>` instead of a `---` fence that user text could reproduce. Added after the follow-up review.
+
+Braces need no escaping: `str.format` substitutes arguments as-is and never re-parses them. The synthesis agent's earlier brace doubling sent literal `{{`/`}}` to the model and was removed.
 
 Escaping happens in the agents, at the point of interpolation, not in the HTTP layer. That covers every entry point (CLI, Streamlit, API) and every untrusted source, not just the user's query.
 
@@ -46,8 +49,9 @@ Escaping happens in the agents, at the point of interpolation, not in the HTTP l
 ### Files Affected
 - `app/prompts/sanitize.py` — new helper
 - `app/agents/research_agent.py`, `app/agents/validator_agent.py`, `app/agents/synthesis_agent.py` — apply it
+- `app/utils/llm_router.py` — escapes and delimits the condensation transcript
 
 ## Related
 
 - Extends: ADR-006 (synthesis prompt security boundary)
-- Tests: `test_untrusted_text_cannot_close_prompt_delimiters` in `tests/test_graph.py`
+- Tests: `test_untrusted_text_cannot_close_prompt_delimiters` and `test_synthesis_passes_literal_braces_through_unchanged` in `tests/test_graph.py`; `test_condensation_prompt_keeps_the_transcript_inside_its_delimiter` in `tests/test_llm_router.py`
