@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Optional
 
 from app.utils.ui_helpers import extract_final_report
 
+EVENT_STAGE_STARTED = "stage_started"
 EVENT_STAGE = "stage"
 EVENT_RESULT = "result"
 EVENT_ERROR = "error"

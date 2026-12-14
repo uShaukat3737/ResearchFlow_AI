@@ -17,6 +17,7 @@ from app.server.events import (
     EVENT_ERROR,
     EVENT_RESULT,
     EVENT_STAGE,
+    EVENT_STAGE_STARTED,
     build_result,
     format_sse,
     summarize_stage,
@@ -90,8 +91,14 @@ def _run_research(graph: Any, thread_id: str, query: str, provider: Optional[str
             previous = graph.get_state(config).values or {}
             awaiting_clarification = previous.get("clarity_status") == "needs_clarification"
             inputs = build_initial_inputs(query, awaiting_clarification)
-            for update in graph.stream(inputs, config, stream_mode="updates"):
-                for node, node_update in update.items():
+            # "tasks" announces each node as it starts (its result event is skipped);
+            # "updates" carries the node's state changes once it completes.
+            for mode, chunk in graph.stream(inputs, config, stream_mode=["tasks", "updates"]):
+                if mode == "tasks":
+                    if "result" not in chunk:
+                        emit(format_sse(EVENT_STAGE_STARTED, {"node": chunk["name"]}))
+                    continue
+                for node, node_update in chunk.items():
                     emit(format_sse(EVENT_STAGE, summarize_stage(node, node_update)))
             final_state = graph.get_state(config).values or {}
             active_provider = get_active_provider()[0]
