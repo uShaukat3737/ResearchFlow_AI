@@ -16,7 +16,13 @@ Replace `get_in_memory_checkpointer()` with `get_checkpointer()` in `app/memory/
 
 - **`DATABASE_URL` set to a real value** → return `PostgresSaver` (`langgraph-checkpoint-postgres`) backed by a small `psycopg_pool.ConnectionPool`. The connection kwargs (`autocommit=True`, `row_factory=dict_row`) are required by `PostgresSaver`. `prepare_threshold=None` disables server-side prepared statements, which transaction-mode poolers such as PgBouncer (Neon/Supabase pooled URLs) do not support. `PostgresSaver.setup()` runs on creation. It is idempotent and creates or migrates the checkpoint tables.
 - **`DATABASE_URL` absent, empty, or a placeholder** (contains `your_` or equals `placeholder`, the same rule used for API keys) → return a fresh `MemorySaver`, exactly as before. Tests and the CLI stay fully offline.
-- **`DATABASE_URL` set but the database is unreachable** → raise `CheckpointerUnavailableError`. Falling back to `MemorySaver` silently is **not** allowed here: it would reintroduce the exact cross-request state loss this ADR fixes, with no signal to the operator (error-handling-policy: never use a fallback to hide an obvious failure). The error message never includes the connection string, because it contains credentials.
+- **`DATABASE_URL` absent on Vercel** (the `VERCEL` env var is set) → raise `CheckpointerUnavailableError` instead of using `MemorySaver`. A forgotten or preview-scoped env var would otherwise deploy an app that silently loses clarification state.
+- **`DATABASE_URL` set but the database is unreachable** → raise `CheckpointerUnavailableError`. Falling back to `MemorySaver` silently is **not** allowed here: it would reintroduce the exact cross-request state loss this ADR fixes, with no signal to the operator (error-handling-policy: never use a fallback to hide an obvious failure). The error message never includes the connection string, because it contains credentials. The driver exception is **not** chained (`from None`), because psycopg messages can echo the host and user; only its class name is kept. The pool is closed on any failure during creation.
+
+Serverless hardening:
+- libpq `connect_timeout` and TCP keepalives, a bounded pool `timeout`, and `max_idle` below Neon's idle suspend, so a connection that died while the instance was frozen fails fast instead of hanging.
+- **One pool per process per URL.** The Postgres saver is cached per `DATABASE_URL`, so repeated `create_research_graph()` calls (one per Streamlit session, or an accidental per-request build) reuse it instead of leaking pools. `MemorySaver` stays fresh per call to keep the in-process isolation that tests rely on. The pool is closed at interpreter exit.
+- Postgres packages are imported lazily, so offline runs and tests do not load them.
 
 `app/graph/builder.py` calls `get_checkpointer()`.
 
@@ -37,8 +43,9 @@ Replace `get_in_memory_checkpointer()` with `get_checkpointer()` in `app/memory/
 
 ### Negative / Trade-offs
 - New runtime dependencies: `langgraph-checkpoint-postgres`, `psycopg[binary]`, `psycopg-pool`.
-- Each `get_checkpointer()` call with Postgres opens a pool. Deployments must build the graph **once per process** (module level), not per request.
-- Checkpoint rows accumulate. A retention job (e.g., Vercel Cron deleting old threads) is an operational follow-up.
+- `PostgresSaver.setup()` runs on each cold start. It is idempotent, but two cold starts racing on a first deploy can both attempt the migration, and one of them may fail with `CheckpointerUnavailableError`. That request fails, and the next cold start succeeds. Known trade-off: if it shows up in practice, run `setup()` as a deploy step and disable it at runtime.
+- The runtime database role needs DDL rights because `setup()` creates the checkpoint tables.
+- Checkpoint rows accumulate and hold raw conversation text (treat as PII at rest). A retention job (e.g., Vercel Cron calling `delete_thread` for old threads) is an operational follow-up.
 - `test_graph_uses_separate_checkpointer_per_create_call` guarantees isolation for the in-memory path only. With Postgres, isolation is by `thread_id`, which ADR-005 already makes unique.
 
 ### Files Affected
