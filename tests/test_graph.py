@@ -805,3 +805,24 @@ def test_degraded_mode_circuit_breaker():
     messages = result.get("messages", [])
     assert len(messages) > 1
     assert messages[-1].content == "Research unavailable due to LLM quota limits"
+
+def test_building_graph_does_not_import_unused_provider_sdks():
+    """Provider SDKs must load lazily so a deployment can ship only the provider it uses."""
+    import subprocess
+    import sys
+
+    project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    probe = (
+        "import sys\n"
+        "from app.graph.builder import create_research_graph\n"
+        "create_research_graph()\n"
+        "loaded = [m for m in ('google.genai', 'langchain_google_genai', 'langchain_anthropic', 'langchain_openai') "
+        "if m in sys.modules]\n"
+        "print(','.join(loaded))\n"
+    )
+    env = {k: v for k, v in os.environ.items() if k != "DATABASE_URL"}
+    result = subprocess.run(
+        [sys.executable, "-c", probe], cwd=project_root, env=env, capture_output=True, text=True, timeout=60
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "", f"provider SDKs imported eagerly: {result.stdout.strip()}"
