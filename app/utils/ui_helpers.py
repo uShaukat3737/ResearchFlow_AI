@@ -20,7 +20,8 @@ def get_confidence_label(score: int) -> tuple[str, str]:
 def build_initial_inputs(query: str, is_clarification: bool) -> dict:
     from langchain_core.messages import HumanMessage
 
-    inputs: dict = {"messages": [HumanMessage(content=query)]}
+    # used_mock describes one turn, so it resets even when a clarification keeps the rest (ADR-009)
+    inputs: dict = {"messages": [HumanMessage(content=query)], "used_mock": False}
     if not is_clarification:
         inputs.update(
             {
@@ -30,7 +31,6 @@ def build_initial_inputs(query: str, is_clarification: bool) -> dict:
                 "validation_result": None,
                 "validator_feedback": None,
                 "degraded_mode": None,
-                "used_mock": False,
             }
         )
     return inputs
