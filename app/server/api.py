@@ -134,6 +134,11 @@ def _run_research(
             for mode, chunk in graph.stream(inputs, config, stream_mode=["tasks", "updates"]):
                 if mode == "tasks":
                     if "result" not in chunk:
+                        # Checked only as a node is about to start: a node that already finished,
+                        # the last one included, keeps its output.
+                        if time.monotonic() - started > RUN_DEADLINE_SECONDS:
+                            logger.warning("Research run stopped: exceeded its %ss deadline", RUN_DEADLINE_SECONDS)
+                            return format_sse(EVENT_ERROR, {"message": RUN_TIMEOUT_MESSAGE})
                         emit(format_sse(EVENT_STAGE_STARTED, {"node": chunk["name"]}))
                 else:
                     for node, node_update in chunk.items():
@@ -144,9 +149,6 @@ def _run_research(
                 if cancelled.is_set():
                     logger.info("Research run cancelled: client disconnected")
                     return None
-                if time.monotonic() - started > RUN_DEADLINE_SECONDS:
-                    logger.warning("Research run stopped: exceeded its %ss deadline", RUN_DEADLINE_SECONDS)
-                    return format_sse(EVENT_ERROR, {"message": RUN_TIMEOUT_MESSAGE})
             active_provider = get_active_provider()[0]
         elapsed_ms = int((time.monotonic() - started) * 1000)
         return format_sse(EVENT_RESULT, build_result(run_values, active_provider, elapsed_ms))

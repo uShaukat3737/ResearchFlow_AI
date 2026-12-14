@@ -477,6 +477,7 @@ class _SlowThreeNodeGraph(_ThreeNodeGraph):
         import time
 
         for node in ("clarity_agent", "research_agent", "synthesis_agent"):
+            yield "tasks", {"name": node}  # the real stream announces each node before running it
             self.nodes_run.append(node)
             time.sleep(0.05)
             yield "updates", {node: {}}
