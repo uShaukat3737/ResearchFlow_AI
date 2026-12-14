@@ -4,7 +4,7 @@ from typing import List
 from pydantic import BaseModel, Field
 from langchain_core.messages import HumanMessage
 from app.schemas.state import ResearchAssistantState
-from app.tools.tavily_search import exec_tavily_search
+from app.tools.tavily_search import MOCK_RESULT_FLAG, exec_tavily_search
 from app.prompts.research_prompt import RESEARCH_QUERY_PROMPT, RESEARCH_EVALUATION_PROMPT
 from app.prompts.sanitize import escape_prompt_delimiters
 from app.utils.llm_router import get_llm, classify_llm_error
@@ -21,7 +21,7 @@ def run_research_agent(state: ResearchAssistantState) -> dict:
     """
     Research Agent node. Runs target searches and self-evaluates confidence.
     FALLBACK: without a working LLM, searches the raw query and scores confidence by
-    keyword, and sets used_mock (ADR-009).
+    keyword; with mock search results or any such fallback, sets used_mock (ADR-009).
     """
     # 1. Circuit breaker: if we are already in degraded mode, bypass immediately
     if state.get("degraded_mode"):
@@ -77,6 +77,8 @@ def run_research_agent(state: ResearchAssistantState) -> dict:
 
     # Step 2: Execute search and deduplicate by URL (ADR-003)
     new_results = exec_tavily_search(search_query)
+    if any(r.get(MOCK_RESULT_FLAG) for r in new_results):
+        used_mock = True
     seen_urls = {r["url"] for r in current_data}
     deduped_new = [r for r in new_results if r.get("url") not in seen_urls]
     updated_data = current_data + deduped_new

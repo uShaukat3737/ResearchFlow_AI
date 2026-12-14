@@ -8,12 +8,15 @@ logger = logging.getLogger(__name__)
 # A hung search falls back instead of running into the serverless function limit
 # (budgeted with RUN_DEADLINE_SECONDS in app/server/api.py).
 TAVILY_TIMEOUT_SECONDS = 15.0
+# Marks canned results so the research agent can report that the turn used mock data (ADR-009).
+MOCK_RESULT_FLAG = "is_mock"
 
 def exec_tavily_search(query: str) -> List[Dict[str, Any]]:
     """
     Executes a web search using the Tavily API.
     If the API key is missing, invalid, or left as a placeholder,
     it falls back to high-quality mock data for robust testing and demoing.
+    FALLBACK: mock results carry MOCK_RESULT_FLAG so callers can detect them.
     """
     api_key = os.getenv("TAVILY_API_KEY", "")
     
@@ -36,7 +39,11 @@ def exec_tavily_search(query: str) -> List[Dict[str, Any]]:
         except Exception as e:
             logger.warning(f"Tavily Search failed, falling back to mock: {e}")
             
-    # Mock fallback logic based on the query keywords
+    return [{**result, MOCK_RESULT_FLAG: True} for result in _mock_search_results(query)]
+
+
+def _mock_search_results(query: str) -> List[Dict[str, Any]]:
+    """Canned results chosen by the query's keywords."""
     query_lower = query.lower()
     
     if "microsoft" in query_lower:
