@@ -411,3 +411,46 @@ def test_failure_to_start_the_run_releases_the_thread_and_its_slot(monkeypatch):
 
     assert failed.status_code == 500
     assert retry.status_code == 200, "a run that never started must not hold its thread or capacity slot"
+
+
+class _GatedThreeNodeGraph(_ThreeNodeGraph):
+    """Holds its first node until released, so the client can leave before streaming begins."""
+
+    def __init__(self):
+        import threading
+
+        super().__init__()
+        self.started = threading.Event()
+        self.release = threading.Event()
+
+    def stream(self, inputs, config, stream_mode):
+        for node in ("clarity_agent", "research_agent", "synthesis_agent"):
+            self.nodes_run.append(node)
+            if node == "clarity_agent":
+                self.started.set()
+                assert self.release.wait(timeout=10), "test never released the run"
+            yield "updates", {node: {}}
+
+
+def test_closing_the_stream_before_reading_it_cancels_the_run():
+    """Starlette closes the body without iterating it when the client disconnects early."""
+    import asyncio
+    import threading
+    import uuid
+
+    from app.server.api import ResearchRequest, _start_research
+
+    graph = _GatedThreeNodeGraph()
+    finished = threading.Event()
+
+    async def disconnect_before_streaming():
+        request = ResearchRequest(thread_id=uuid.uuid4(), query="Apple")
+        stream = _start_research(graph, request, on_finish=finished.set)
+        assert await asyncio.to_thread(graph.started.wait, 10)
+        await stream.aclose()
+
+    asyncio.run(disconnect_before_streaming())
+    graph.release.set()
+
+    assert finished.wait(timeout=10), "the run must still release its thread and slot"
+    assert graph.nodes_run == ["clarity_agent"], "no further node runs for a client that left"
