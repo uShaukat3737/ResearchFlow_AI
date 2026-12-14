@@ -45,6 +45,8 @@ PROVIDER_LABELS = {
 }
 
 MAX_QUERY_CHARS = 4000
+# Each run holds a worker thread and spends LLM and search quota; bound them per instance.
+MAX_CONCURRENT_RUNS = 4
 # An SSE comment keeps proxies from closing the stream during long LLM calls.
 SSE_HEARTBEAT_SECONDS = 15.0
 SSE_HEARTBEAT = ": keep-alive\n\n"
@@ -53,6 +55,7 @@ PIPELINE_FAILURE_MESSAGE = "The research pipeline failed unexpectedly. Please tr
 STORAGE_UNAVAILABLE_MESSAGE = "Conversation storage is temporarily unavailable. Please try again shortly."
 PROVIDER_NOT_CONFIGURED_MESSAGE = "The requested provider is not configured."
 THREAD_BUSY_MESSAGE = "A research run is already in progress for this session."
+AT_CAPACITY_MESSAGE = "The research service is busy. Please try again in a moment."
 
 
 class ProviderOption(BaseModel):
@@ -198,9 +201,12 @@ def create_api(graph_factory: Callable[[], Any] = create_research_graph) -> Fast
     active_threads: set = set()
     active_threads_lock = threading.Lock()
 
-    def release_thread(thread_id: str) -> None:
+    run_slots = threading.BoundedSemaphore(MAX_CONCURRENT_RUNS)
+
+    def finish_run(thread_id: str) -> None:
         with active_threads_lock:
             active_threads.discard(thread_id)
+        run_slots.release()
 
     def get_graph() -> Any:
         with graph_lock:
@@ -230,19 +236,21 @@ def create_api(graph_factory: Callable[[], Any] = create_research_graph) -> Fast
         with active_threads_lock:
             if thread_id in active_threads:
                 raise HTTPException(status_code=409, detail=THREAD_BUSY_MESSAGE)
+            if not run_slots.acquire(blocking=False):
+                raise HTTPException(status_code=429, detail=AT_CAPACITY_MESSAGE)
             active_threads.add(thread_id)
         try:
             graph = await run_in_threadpool(get_graph)
         except CheckpointerUnavailableError as exc:
-            release_thread(thread_id)
+            finish_run(thread_id)
             # Specifics go to the server log only; nothing is cached, so the next request retries.
             logger.error("Research unavailable: %s", exc)
             raise HTTPException(status_code=503, detail=STORAGE_UNAVAILABLE_MESSAGE) from None
         except BaseException:
-            release_thread(thread_id)
+            finish_run(thread_id)
             raise
-        # The worker releases the thread when the run ends, even if the client disconnected.
-        events = _start_research(graph, request, on_finish=lambda: release_thread(thread_id))
+        # The worker releases the thread and its slot when the run ends, even after a disconnect.
+        events = _start_research(graph, request, on_finish=lambda: finish_run(thread_id))
         return StreamingResponse(events, media_type="text/event-stream", headers=SSE_HEADERS)
 
     return api
