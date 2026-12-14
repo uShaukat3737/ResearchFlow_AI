@@ -387,3 +387,27 @@ def test_runs_beyond_the_per_instance_cap_are_rejected_with_429(monkeypatch):
 
     assert over_cap.status_code == 429
     assert after.status_code == 200, "capacity is returned when a run ends"
+
+
+def test_failure_to_start_the_run_releases_the_thread_and_its_slot(monkeypatch):
+    import threading
+
+    import app.server.api as api_module
+
+    monkeypatch.setattr(api_module, "MAX_CONCURRENT_RUNS", 1)
+    real_start = threading.Thread.start
+
+    def refuse_pipeline_thread(self):
+        if self.name == "research-pipeline":
+            raise RuntimeError("can't start new thread")
+        real_start(self)
+
+    with TestClient(create_api(), raise_server_exceptions=False) as test_client:
+        body = {"thread_id": _new_thread(test_client), "query": "Provide an earnings report on Microsoft"}
+        monkeypatch.setattr(threading.Thread, "start", refuse_pipeline_thread)
+        failed = test_client.post("/api/research", json=body)
+        monkeypatch.setattr(threading.Thread, "start", real_start)
+        retry = test_client.post("/api/research", json=body)
+
+    assert failed.status_code == 500
+    assert retry.status_code == 200, "a run that never started must not hold its thread or capacity slot"
