@@ -555,7 +555,7 @@ class _ObservedGatedGraph(_GatedThreeNodeGraph):
             self.done.set()
 
 
-def test_real_client_disconnect_stops_the_run_before_the_next_node():
+def test_real_client_disconnect_stops_the_run_before_the_next_node(monkeypatch):
     """End to end through uvicorn: a browser that closes the page mid-node stops the pipeline."""
     import json
     import socket
@@ -565,6 +565,16 @@ def test_real_client_disconnect_stops_the_run_before_the_next_node():
 
     import uvicorn
 
+    import app.server.api as api_module
+
+    stream_closed = threading.Event()
+    real_aclose = api_module._RunStream.aclose
+
+    async def observed_aclose(self):
+        await real_aclose(self)
+        stream_closed.set()
+
+    monkeypatch.setattr(api_module._RunStream, "aclose", observed_aclose)
     graph = _ObservedGatedGraph()
     server = uvicorn.Server(uvicorn.Config(
         create_api(graph_factory=lambda: graph), host="127.0.0.1", port=0, log_level="warning",
@@ -585,7 +595,8 @@ def test_real_client_disconnect_stops_the_run_before_the_next_node():
                 + f"Content-Length: {len(body)}\r\n\r\n".encode() + body
             )
             assert graph.started.wait(timeout=10), "the run never started"
-        time.sleep(0.5)  # the client is gone; give the server time to notice before the node finishes
+        # The client is gone: the node may only finish once the server has noticed and closed the stream.
+        assert stream_closed.wait(timeout=10), "the server never noticed the disconnect"
         graph.release.set()
 
         assert graph.done.wait(timeout=10), "the run never ended"
@@ -620,7 +631,7 @@ def test_disconnect_is_detected_whatever_asgi_spec_the_server_reports():
         response_task = asyncio.create_task(_RunStreamResponse(stream)(scope, receive, send))
         assert await asyncio.to_thread(graph.started.wait, 10)
         disconnected.set()
-        await asyncio.sleep(0.2)
+        assert await asyncio.to_thread(stream._cancelled.wait, 10), "the disconnect was never noticed"
         graph.release.set()
         await asyncio.wait_for(response_task, timeout=10)
 
