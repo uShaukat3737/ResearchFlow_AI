@@ -98,3 +98,18 @@ def test_get_checkpointer_refuses_memory_saver_on_vercel_without_database_url(mo
 
     with pytest.raises(checkpoint.CheckpointerUnavailableError, match="DATABASE_URL"):
         checkpoint.get_checkpointer()
+
+
+def test_real_pool_unreachable_database_exposes_no_credentials(monkeypatch, caplog):
+    """Uses a real ConnectionPool: the error, its chain and the logs must not carry DSN details."""
+    monkeypatch.setattr(checkpoint, "POOL_CONNECT_TIMEOUT_SECONDS", 1.0)
+    monkeypatch.setenv("DATABASE_URL", "postgresql://leakuser:s3cr3t-pw@127.0.0.1:1/research?connect_timeout=1")
+
+    with pytest.raises(checkpoint.CheckpointerUnavailableError) as exc_info:
+        checkpoint.get_checkpointer()
+
+    exc = exc_info.value
+    assert exc.__cause__ is None and exc.__suppress_context__, "driver errors can echo host/user; do not chain them"
+    for text in (str(exc), repr(exc), caplog.text):
+        assert "s3cr3t-pw" not in text
+        assert "leakuser" not in text
