@@ -975,3 +975,20 @@ def test_heuristic_query_condensation_sets_used_mock(agent_module):
         result = run(state)
 
     assert result.get("used_mock") is True
+
+
+def test_research_evaluation_fallback_sets_used_mock():
+    """ADR-009: query formulation works, but the confidence score comes from the keyword fallback."""
+    from app.agents.research_agent import run_research_agent
+
+    llm = MagicMock()
+    llm.invoke.return_value = MagicMock(content="Microsoft earnings")
+    llm.with_structured_output.return_value.invoke.side_effect = RuntimeError("connection reset")
+
+    with patch("app.agents.research_agent.get_llm", return_value=llm), \
+         patch("app.utils.llm_router.get_llm", return_value=None), \
+         patch("app.agents.research_agent.exec_tavily_search", return_value=list(LIVE_SEARCH_RESULT)):
+        result = run_research_agent({"messages": [HumanMessage("Microsoft earnings")], "attempts": 0})
+
+    assert result["confidence_score"] == 8, "keyword fallback score"
+    assert result.get("used_mock") is True

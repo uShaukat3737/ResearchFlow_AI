@@ -697,3 +697,33 @@ def test_worst_case_run_fits_inside_the_vercel_function_limit():
 
     assert llm_router.LLM_MAX_RETRIES == 0, "SDK retries can sleep for Retry-After, outside any timeout"
     assert api_module.RUN_DEADLINE_SECONDS + slowest_node < max_duration
+
+
+@pytest.mark.parametrize("spec_version", ["2.3", "2.4"])
+def test_failed_send_ends_the_response_quietly_and_cancels_the_run(spec_version):
+    """A server that raises on send after a disconnect must not crash the response or keep the run going."""
+    import asyncio
+    import uuid
+
+    from app.server.api import ResearchRequest, _RunStreamResponse, _start_research
+
+    graph = _ObservedGatedGraph()
+
+    async def client_gone():
+        async def receive():
+            await asyncio.Event().wait()  # the server never reports the disconnect itself
+
+        async def send(message):
+            if message["type"] == "http.response.body":
+                raise OSError("connection reset by peer")
+
+        stream = _start_research(graph, ResearchRequest(thread_id=uuid.uuid4(), query="Apple"), on_finish=lambda: None)
+        scope = {"type": "http", "asgi": {"version": "3.0", "spec_version": spec_version}}
+        await asyncio.wait_for(_RunStreamResponse(stream)(scope, receive, send), timeout=10)
+        return stream
+
+    graph.release.set()  # the first node completes and its event hits the failing send
+    stream = asyncio.run(client_gone())
+
+    assert stream._cancelled.is_set()
+    assert graph.done.wait(timeout=10)
