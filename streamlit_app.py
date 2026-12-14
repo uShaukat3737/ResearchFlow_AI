@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 load_dotenv()
 
 from app.graph.builder import create_research_graph
+from app.memory.checkpoint import CheckpointerUnavailableError
 from app.utils.ui_helpers import (
     build_initial_inputs,
     extract_final_report,
@@ -215,7 +216,11 @@ for _k, _v in _SESSION_DEFAULTS.items():
         st.session_state[_k] = _v
 
 if st.session_state.graph is None:
-    st.session_state.graph = create_research_graph()
+    try:
+        st.session_state.graph = create_research_graph()
+    except CheckpointerUnavailableError as e:
+        st.error(str(e))
+        st.stop()
 
 if st.session_state.thread_id is None:
     st.session_state.thread_id = str(uuid.uuid4())
