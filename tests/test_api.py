@@ -186,3 +186,17 @@ def test_research_returns_503_while_checkpoint_database_is_unavailable_and_retri
     assert down.status_code == 503
     assert down.json()["detail"] == "Could not connect to the checkpoint database (PoolTimeout)."
     assert up.status_code == 200, "a later request must retry building the graph"
+
+
+def test_vercel_entrypoint_exposes_the_api_as_app():
+    """Vercel's Python runtime serves the module-level `app` of api/index.py."""
+    import importlib.util
+    import os
+
+    path = os.path.join(os.path.dirname(__file__), "..", "api", "index.py")
+    spec = importlib.util.spec_from_file_location("vercel_api_index", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    with TestClient(module.app) as test_client:
+        assert test_client.get("/api/providers").status_code == 200
