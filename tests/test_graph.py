@@ -873,3 +873,45 @@ def test_untrusted_text_cannot_close_prompt_delimiters(agent_module):
     assert not any(INJECTION in text for text in prompts), f"{agent_module}: untrusted text reached a prompt unescaped"
     escaped = INJECTION.replace("<", "&lt;").replace(">", "&gt;")
     assert any(escaped in text for text in prompts), f"{agent_module}: untrusted text must still reach the model, escaped"
+
+
+# ---------------------------------------------------------------------------
+# ADR-009: fallbacks are signalled through used_mock
+# ---------------------------------------------------------------------------
+
+LIVE_SEARCH_RESULT = [{"title": "Live", "url": "https://live.example.com", "content": "live data"}]
+
+
+def _run_agent_with_llm(agent_module, mode):
+    """Run an agent with no LLM, an LLM that fails transiently, or a working LLM."""
+    import importlib
+
+    module = importlib.import_module(f"app.agents.{agent_module}")
+    run = getattr(module, f"run_{agent_module}")
+    state = {"messages": [HumanMessage("Provide an earnings report on Microsoft")], "attempts": 0,
+             "research_data": LIVE_SEARCH_RESULT if agent_module != "research_agent" else []}
+
+    llm = MagicMock()
+    if mode == "llm_fails":
+        llm.invoke.side_effect = RuntimeError("connection reset")
+        llm.with_structured_output.return_value.invoke.side_effect = RuntimeError("connection reset")
+    else:
+        llm.invoke.return_value = MagicMock(content="Microsoft earnings")
+        llm.with_structured_output.return_value.invoke.return_value = MagicMock(
+            is_clear=True, confidence_score=7, is_sufficient=True, feedback=None)
+
+    with patch(f"app.agents.{agent_module}.get_llm", return_value=None if mode == "no_llm" else llm), \
+         patch("app.utils.llm_router.get_llm", return_value=None), \
+         patch("app.agents.research_agent.exec_tavily_search", return_value=list(LIVE_SEARCH_RESULT)):
+        return run(state)
+
+
+@pytest.mark.parametrize("agent_module", ["clarity_agent", "research_agent", "validator_agent", "synthesis_agent"])
+@pytest.mark.parametrize("mode, expected", [("no_llm", True), ("llm_fails", True), ("live", False)])
+def test_agent_fallbacks_set_used_mock(agent_module, mode, expected):
+    """ADR-009: an offline fallback must be detectable downstream; a live run must not be flagged."""
+    result = _run_agent_with_llm(agent_module, mode)
+
+    assert bool(result.get("used_mock")) is expected, f"{agent_module} in {mode} mode"
+    if not expected:
+        assert "used_mock" not in result, "agents only ever write True, so a live node cannot hide an earlier fallback"
