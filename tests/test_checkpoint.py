@@ -62,8 +62,20 @@ def test_get_checkpointer_uses_pooled_postgres_saver_when_database_url_set(monke
     assert saver.setup_called, "PostgresSaver.setup() must create the checkpoint tables"
     pool = saver.conn
     assert pool.conninfo == db_url
-    assert pool.options["kwargs"] == {"autocommit": True, "prepare_threshold": None, "row_factory": dict_row}
-    assert pool.options["max_size"] <= 2, "serverless instances must hold few connections"
+    assert pool.options["kwargs"] == {
+        "autocommit": True,
+        "prepare_threshold": None,
+        "row_factory": dict_row,
+        # Fail fast instead of hanging on connections that died while the instance was frozen.
+        "connect_timeout": 5,
+        "keepalives": 1,
+        "keepalives_idle": 30,
+        "keepalives_interval": 10,
+        "keepalives_count": 3,
+    }
+    assert (pool.options["min_size"], pool.options["max_size"]) == (1, 2), "serverless instances must hold few connections"
+    assert pool.options["timeout"] == 8.0, "waiting for a pooled connection must fit a function's time budget"
+    assert pool.options["max_idle"] < 300, "idle connections must be retired before Neon's ~5 min suspend"
     assert pool.options["check"] == ConnectionPool.check_connection, "stale connections from frozen instances must be replaced"
     assert pool.waited_with is not None, "pool must verify connectivity before the graph runs"
 
