@@ -627,3 +627,37 @@ def test_disconnect_is_detected_whatever_asgi_spec_the_server_reports():
 
     assert graph.done.wait(timeout=10), "the run never ended"
     assert graph.nodes_run == ["clarity_agent"], "no further node runs for a client that left"
+
+
+class _SlowFinalNodeGraph(_ThreeNodeGraph):
+    """Announces each node like the real stream, and its last node runs past the deadline."""
+
+    def stream(self, inputs, config, stream_mode):
+        import time
+
+        from langchain_core.messages import AIMessage
+
+        for node in ("clarity_agent", "research_agent", "synthesis_agent"):
+            yield "tasks", {"name": node}
+            self.nodes_run.append(node)
+            if node == "synthesis_agent":
+                time.sleep(0.2)
+                yield "updates", {node: {"messages": [AIMessage("FINISHED REPORT")]}}
+            else:
+                yield "updates", {node: {"clarity_status": "clear"} if node == "clarity_agent" else {}}
+
+
+def test_run_that_finishes_its_last_node_past_the_deadline_still_returns_its_report(monkeypatch):
+    """The deadline only stops new nodes; a finished report must never be discarded."""
+    import app.server.api as api_module
+
+    monkeypatch.setattr(api_module, "RUN_DEADLINE_SECONDS", 0.1)
+    graph = _SlowFinalNodeGraph()
+    with TestClient(create_api(graph_factory=lambda: graph)) as test_client:
+        events = _read_events(test_client.post(
+            "/api/research", json={"thread_id": _new_thread(test_client), "query": "Apple"}
+        ))
+
+    name, result = events[-1]
+    assert name == "result"
+    assert result["message"] == "FINISHED REPORT"
