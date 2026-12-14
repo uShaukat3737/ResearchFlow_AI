@@ -164,3 +164,25 @@ def test_research_rejects_invalid_requests(client, payload, status):
 
     assert response.status_code == status
     assert response.headers["content-type"].startswith("application/json")
+
+
+def test_research_returns_503_while_checkpoint_database_is_unavailable_and_retries(client):
+    from app.memory.checkpoint import CheckpointerUnavailableError
+
+    attempts = []
+    graph = _RecordingGraph()
+
+    def flaky_factory():
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise CheckpointerUnavailableError("Could not connect to the checkpoint database (PoolTimeout).")
+        return graph
+
+    with TestClient(create_api(graph_factory=flaky_factory)) as test_client:
+        thread_id = _new_thread(test_client)
+        down = test_client.post("/api/research", json={"thread_id": thread_id, "query": "Apple"})
+        up = test_client.post("/api/research", json={"thread_id": thread_id, "query": "Apple"})
+
+    assert down.status_code == 503
+    assert down.json()["detail"] == "Could not connect to the checkpoint database (PoolTimeout)."
+    assert up.status_code == 200, "a later request must retry building the graph"
