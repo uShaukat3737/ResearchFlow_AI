@@ -1,4 +1,5 @@
 """HTTP API for the web UI. `api/index.py` exposes it as a Vercel Python function."""
+import uuid
 from typing import List, Optional
 
 from fastapi import FastAPI
@@ -33,6 +34,10 @@ class ProvidersResponse(BaseModel):
     default: Optional[str]
 
 
+class SessionResponse(BaseModel):
+    thread_id: str
+
+
 def create_api() -> FastAPI:
     api = FastAPI(title="ResearchFlow AI", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -43,5 +48,11 @@ def create_api() -> FastAPI:
             providers=[ProviderOption(id=p, label=PROVIDER_LABELS[p]) for p in configured],
             default=configured[0] if configured else None,
         )
+
+    @api.post("/api/sessions", response_model=SessionResponse, status_code=201)
+    def create_session() -> SessionResponse:
+        # Server-issued uuid4 (ADR-005): the thread id is the only boundary between
+        # conversations in the shared checkpoint store, so it must be unguessable.
+        return SessionResponse(thread_id=str(uuid.uuid4()))
 
     return api
