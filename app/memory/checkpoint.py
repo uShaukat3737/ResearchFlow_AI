@@ -16,11 +16,25 @@ VERCEL_ENV = "VERCEL"
 POOL_MIN_SIZE = 1
 POOL_MAX_SIZE = 2
 POOL_CONNECT_TIMEOUT_SECONDS = 10.0
+# Max wait for a pooled connection during a request; must fit within a function's time budget.
+POOL_GETCONN_TIMEOUT_SECONDS = 8.0
+# Retire idle connections before Neon's ~5 min auto-suspend closes them server-side.
+POOL_MAX_IDLE_SECONDS = 240.0
 
 # Required by PostgresSaver (autocommit, plus row_factory=dict_row added at pool creation).
 # prepare_threshold=None disables server-side prepared statements, which transaction-mode
 # poolers (PgBouncer, as used by Neon/Supabase pooled URLs) do not support.
-POSTGRES_CONNECTION_KWARGS = {"autocommit": True, "prepare_threshold": None}
+# connect_timeout and TCP keepalives make connections that died while a serverless
+# instance was frozen fail fast instead of hanging until the OS TCP timeout.
+POSTGRES_CONNECTION_KWARGS = {
+    "autocommit": True,
+    "prepare_threshold": None,
+    "connect_timeout": 5,
+    "keepalives": 1,
+    "keepalives_idle": 30,
+    "keepalives_interval": 10,
+    "keepalives_count": 3,
+}
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +62,8 @@ def _create_postgres_checkpointer(db_url: str) -> "PostgresSaver":
         db_url,
         min_size=POOL_MIN_SIZE,
         max_size=POOL_MAX_SIZE,
+        timeout=POOL_GETCONN_TIMEOUT_SECONDS,
+        max_idle=POOL_MAX_IDLE_SECONDS,
         kwargs={**POSTGRES_CONNECTION_KWARGS, "row_factory": dict_row},
         check=ConnectionPool.check_connection,
         open=True,
