@@ -1,6 +1,6 @@
 from langgraph.graph import StateGraph, START, END
 from app.schemas.state import ResearchAssistantState
-from app.memory.checkpoint import get_in_memory_checkpointer
+from app.memory.checkpoint import get_checkpointer
 
 # Import agents
 from app.agents.clarity_agent import run_clarity_agent
@@ -59,5 +59,5 @@ def create_research_graph():
     workflow.add_edge("synthesis_agent", END)
     
     # 6. Compile with checkpointer persistence for context retention
-    checkpointer = get_in_memory_checkpointer()
+    checkpointer = get_checkpointer()
     return workflow.compile(checkpointer=checkpointer)

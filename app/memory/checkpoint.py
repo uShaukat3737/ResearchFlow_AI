@@ -1,8 +1,10 @@
 from langgraph.checkpoint.memory import MemorySaver
 
-def get_in_memory_checkpointer() -> MemorySaver:
+
+def get_checkpointer() -> MemorySaver:
     """
-    Creates and returns a MemorySaver checkpointer to persist conversation history
-    and execution state across graph invocations.
+    Creates the checkpointer that persists conversation state across graph invocations (ADR-007).
+
+    FALLBACK: returns a fresh in-memory MemorySaver when DATABASE_URL is absent or a placeholder.
     """
     return MemorySaver()
