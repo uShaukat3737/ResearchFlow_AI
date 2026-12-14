@@ -1,6 +1,8 @@
+import logging
 import os
 from typing import Optional, Union
 
+import psycopg
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.checkpoint.postgres import PostgresSaver
 from psycopg.rows import dict_row
@@ -18,6 +20,12 @@ POOL_CONNECT_TIMEOUT_SECONDS = 10.0
 # server-side prepared statements, which transaction-mode poolers (PgBouncer, as used
 # by Neon/Supabase pooled URLs) do not support.
 POSTGRES_CONNECTION_KWARGS = {"autocommit": True, "prepare_threshold": None, "row_factory": dict_row}
+
+logger = logging.getLogger(__name__)
+
+
+class CheckpointerUnavailableError(RuntimeError):
+    """DATABASE_URL is configured but the checkpoint database cannot be used."""
 
 
 def _get_database_url() -> Optional[str]:
@@ -37,9 +45,18 @@ def _create_postgres_checkpointer(db_url: str) -> PostgresSaver:
         check=ConnectionPool.check_connection,
         open=True,
     )
-    pool.wait(timeout=POOL_CONNECT_TIMEOUT_SECONDS)
-    saver = PostgresSaver(pool)
-    saver.setup()
+    try:
+        pool.wait(timeout=POOL_CONNECT_TIMEOUT_SECONDS)
+        saver = PostgresSaver(pool)
+        saver.setup()
+    except psycopg.Error as exc:
+        pool.close()
+        # The driver's message can echo the host or DSN; never surface DATABASE_URL contents.
+        logger.error("Checkpoint database unavailable (%s)", type(exc).__name__)
+        raise CheckpointerUnavailableError(
+            f"Could not connect to the checkpoint database configured in {DATABASE_URL_ENV} "
+            f"({type(exc).__name__}). Conversation state cannot be persisted."
+        ) from exc
     return saver
 
 
@@ -51,6 +68,8 @@ def get_checkpointer() -> Union[PostgresSaver, MemorySaver]:
     serverless instances. Build the graph once per process: each call opens a new pool.
 
     FALLBACK: returns a fresh in-memory MemorySaver when DATABASE_URL is absent or a placeholder.
+    A configured but unreachable database raises CheckpointerUnavailableError instead of
+    falling back, since silently losing cross-request state is the failure ADR-007 prevents.
     """
     db_url = _get_database_url()
     if db_url is None:

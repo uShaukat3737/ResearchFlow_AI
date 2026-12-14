@@ -61,9 +61,12 @@ def test_get_checkpointer_uses_pooled_postgres_saver_when_database_url_set(monke
 
 
 class _UnreachablePool(_FakePool):
+    instances = []
+
     def __init__(self, conninfo, **options):
         super().__init__(conninfo, **options)
         self.closed = False
+        _UnreachablePool.instances.append(self)
 
     def wait(self, timeout):
         from psycopg_pool import PoolTimeout
@@ -76,13 +79,8 @@ class _UnreachablePool(_FakePool):
 def test_get_checkpointer_raises_without_leaking_credentials_when_database_unreachable(monkeypatch):
     """Must fail loudly, never fall back to MemorySaver (ADR-007), and release the pool."""
     monkeypatch.setenv("DATABASE_URL", "postgresql://user:s3cr3t-pw@db.example.com/research")
-    created = []
-
-    def make_pool(conninfo, **options):
-        created.append(_UnreachablePool(conninfo, **options))
-        return created[-1]
-
-    monkeypatch.setattr(checkpoint, "ConnectionPool", make_pool)
+    monkeypatch.setattr(_UnreachablePool, "instances", [])
+    monkeypatch.setattr(checkpoint, "ConnectionPool", _UnreachablePool)
     monkeypatch.setattr(checkpoint, "PostgresSaver", _FakePostgresSaver)
 
     with pytest.raises(checkpoint.CheckpointerUnavailableError) as exc_info:
@@ -90,4 +88,4 @@ def test_get_checkpointer_raises_without_leaking_credentials_when_database_unrea
 
     assert "s3cr3t-pw" not in str(exc_info.value)
     assert "db.example.com" not in str(exc_info.value)
-    assert created[0].closed, "pool must be closed so its background workers stop retrying"
+    assert _UnreachablePool.instances[0].closed, "pool must be closed so its background workers stop retrying"
