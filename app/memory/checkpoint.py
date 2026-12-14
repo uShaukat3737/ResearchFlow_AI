@@ -1,10 +1,58 @@
+import os
+from typing import Optional, Union
+
 from langgraph.checkpoint.memory import MemorySaver
+from langgraph.checkpoint.postgres import PostgresSaver
+from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
+
+DATABASE_URL_ENV = "DATABASE_URL"
+
+# Serverless instances each hold their own pool, so keep it small to stay under
+# the database's connection limit when many instances run concurrently.
+POOL_MIN_SIZE = 1
+POOL_MAX_SIZE = 2
+POOL_CONNECT_TIMEOUT_SECONDS = 10.0
+
+# Required by PostgresSaver (autocommit, dict_row). prepare_threshold=None disables
+# server-side prepared statements, which transaction-mode poolers (PgBouncer, as used
+# by Neon/Supabase pooled URLs) do not support.
+POSTGRES_CONNECTION_KWARGS = {"autocommit": True, "prepare_threshold": None, "row_factory": dict_row}
 
 
-def get_checkpointer() -> MemorySaver:
+def _get_database_url() -> Optional[str]:
+    """Returns DATABASE_URL, or None when absent or a placeholder (same rule as API keys)."""
+    db_url = os.getenv(DATABASE_URL_ENV, "").strip()
+    if not db_url or "your_" in db_url or db_url == "placeholder":
+        return None
+    return db_url
+
+
+def _create_postgres_checkpointer(db_url: str) -> PostgresSaver:
+    pool = ConnectionPool(
+        db_url,
+        min_size=POOL_MIN_SIZE,
+        max_size=POOL_MAX_SIZE,
+        kwargs=POSTGRES_CONNECTION_KWARGS,
+        check=ConnectionPool.check_connection,
+        open=True,
+    )
+    pool.wait(timeout=POOL_CONNECT_TIMEOUT_SECONDS)
+    saver = PostgresSaver(pool)
+    saver.setup()
+    return saver
+
+
+def get_checkpointer() -> Union[PostgresSaver, MemorySaver]:
     """
     Creates the checkpointer that persists conversation state across graph invocations (ADR-007).
 
+    Uses a pooled PostgresSaver when DATABASE_URL is set, so state survives across
+    serverless instances. Build the graph once per process: each call opens a new pool.
+
     FALLBACK: returns a fresh in-memory MemorySaver when DATABASE_URL is absent or a placeholder.
     """
-    return MemorySaver()
+    db_url = _get_database_url()
+    if db_url is None:
+        return MemorySaver()
+    return _create_postgres_checkpointer(db_url)

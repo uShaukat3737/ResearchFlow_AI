@@ -1,6 +1,7 @@
 """Checkpointer selection tests (ADR-007)."""
 import pytest
 from langgraph.checkpoint.memory import MemorySaver
+from psycopg_pool import ConnectionPool
 
 from app.memory import checkpoint
 
@@ -19,6 +20,8 @@ def test_get_checkpointer_falls_back_to_memory_saver_without_real_database_url(m
 
 
 class _FakePool:
+    check_connection = ConnectionPool.check_connection
+
     def __init__(self, conninfo, **options):
         self.conninfo = conninfo
         self.options = options
@@ -39,7 +42,6 @@ class _FakePostgresSaver:
 
 def test_get_checkpointer_uses_pooled_postgres_saver_when_database_url_set(monkeypatch):
     from psycopg.rows import dict_row
-    from psycopg_pool import ConnectionPool
 
     db_url = "postgresql://user:secret@db.example.com/research"
     monkeypatch.setenv("DATABASE_URL", db_url)
