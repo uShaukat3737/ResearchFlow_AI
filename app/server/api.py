@@ -4,12 +4,13 @@ import logging
 import threading
 import time
 import uuid
-from typing import Any, AsyncIterator, Callable, List, Optional
+from typing import Any, Callable, List, Optional
 
 from fastapi import FastAPI, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
+from starlette.types import Receive, Scope, Send
 
 from app.graph.builder import create_research_graph
 from app.memory.checkpoint import CheckpointerUnavailableError
@@ -144,7 +145,7 @@ def _run_research(
         emit(format_sse(EVENT_ERROR, {"message": PIPELINE_FAILURE_MESSAGE}))
 
 
-def _start_research(graph: Any, request: ResearchRequest, on_finish: Callable[[], None]) -> AsyncIterator[str]:
+def _start_research(graph: Any, request: ResearchRequest, on_finish: Callable[[], None]) -> "_RunStream":
     """Starts the run now and returns the stream of its SSE chunks.
 
     Starting here, not when the response body is first read, guarantees `on_finish` runs
@@ -170,23 +171,54 @@ def _start_research(graph: Any, request: ResearchRequest, on_finish: Callable[[]
     # A dedicated thread (not the request's threadpool) keeps the provider override
     # in one context for the whole synchronous graph run.
     threading.Thread(target=worker, name="research-pipeline", daemon=True).start()
-    return _drain(chunks, cancelled)
+    return _RunStream(chunks, cancelled)
 
 
-async def _drain(chunks: "asyncio.Queue[Optional[str]]", cancelled: threading.Event) -> AsyncIterator[str]:
-    try:
-        while True:
-            try:
-                chunk = await asyncio.wait_for(chunks.get(), timeout=SSE_HEARTBEAT_SECONDS)
-            except asyncio.TimeoutError:
-                yield SSE_HEARTBEAT
-                continue
-            if chunk is None:
-                return
-            yield chunk
-    finally:
-        # Runs when the stream ends or is abandoned (client disconnect closes this generator).
-        cancelled.set()
+class _RunStream:
+    """Async iterator over one run's SSE chunks that owns the run's cancellation.
+
+    Closing it, whether the run ended, the client left, or it was never read, tells the
+    worker to stop before the next node. An async generator cannot do this: closing one
+    that never started skips its body, `finally` included.
+    """
+
+    def __init__(self, chunks: "asyncio.Queue[Optional[str]]", cancelled: threading.Event) -> None:
+        self._chunks = chunks
+        self._cancelled = cancelled
+
+    def __aiter__(self) -> "_RunStream":
+        return self
+
+    async def __anext__(self) -> str:
+        try:
+            chunk = await asyncio.wait_for(self._chunks.get(), timeout=SSE_HEARTBEAT_SECONDS)
+        except asyncio.TimeoutError:
+            return SSE_HEARTBEAT
+        if chunk is None:
+            await self.aclose()
+            raise StopAsyncIteration
+        return chunk
+
+    async def aclose(self) -> None:
+        self._cancelled.set()
+
+
+class _RunStreamResponse(StreamingResponse):
+    """Closes the run's stream however the response ends.
+
+    Starlette cancels the response on disconnect without closing its body iterator, so
+    a client that leaves before the first chunk would otherwise never cancel the run.
+    """
+
+    def __init__(self, stream: _RunStream) -> None:
+        super().__init__(stream, media_type="text/event-stream", headers=SSE_HEADERS)
+        self._run_stream = stream
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await self._run_stream.aclose()
 
 
 def create_api(graph_factory: Callable[[], Any] = create_research_graph) -> FastAPI:
@@ -229,7 +261,7 @@ def create_api(graph_factory: Callable[[], Any] = create_research_graph) -> Fast
         return SessionResponse(thread_id=str(uuid.uuid4()))
 
     @api.post("/api/research")
-    async def research(request: ResearchRequest) -> StreamingResponse:
+    async def research(request: ResearchRequest) -> _RunStreamResponse:
         if request.provider is not None and request.provider not in get_configured_providers():
             raise HTTPException(status_code=400, detail=PROVIDER_NOT_CONFIGURED_MESSAGE)
         thread_id = str(request.thread_id)
@@ -256,6 +288,6 @@ def create_api(graph_factory: Callable[[], Any] = create_research_graph) -> Fast
         except BaseException:
             finish_run(thread_id)
             raise
-        return StreamingResponse(events, media_type="text/event-stream", headers=SSE_HEADERS)
+        return _RunStreamResponse(events)
 
     return api
