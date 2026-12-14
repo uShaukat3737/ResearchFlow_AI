@@ -38,13 +38,13 @@ def run_synthesis_agent(state: ResearchAssistantState) -> dict:
 
     if llm is not None:
         try:
-            # Escape user-supplied {} to prevent .format() injection
-            safe_query = escape_prompt_delimiters(latest_query).replace("{", "{{").replace("}", "}}")
+            # Untrusted text must not close its delimiter (ADR-008). Braces need no escaping:
+            # str.format substitutes arguments as-is and never re-parses them.
+            safe_query = escape_prompt_delimiters(latest_query)
             system_msg = SystemMessage(content=SYNTHESIS_SYSTEM_PROMPT.format(query=safe_query))
             # Research data goes in HumanMessage — user-level authority, not system-level (ADR-006)
-            # Escape braces so Tavily content with {} tokens doesn't corrupt .format()
             # Web content must not close the <research_data> delimiter (ADR-008)
-            safe_research = escape_prompt_delimiters(research_str).replace("{", "{{").replace("}", "}}")
+            safe_research = escape_prompt_delimiters(research_str)
             human_msg = HumanMessage(content=SYNTHESIS_HUMAN_PROMPT.format(research_data=safe_research))
             response = llm.invoke([system_msg, human_msg])
             return {"messages": [AIMessage(content=response.content)]}
