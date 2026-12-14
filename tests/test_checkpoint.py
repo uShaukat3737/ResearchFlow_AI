@@ -35,9 +35,13 @@ class _FakePool:
         self.conninfo = conninfo
         self.options = options
         self.waited_with = None
+        self.closed = False
 
     def wait(self, timeout):
         self.waited_with = timeout
+
+    def close(self):
+        self.closed = True
 
 
 class _FakePostgresSaver:
@@ -91,15 +95,11 @@ class _UnreachablePool(_FakePool):
 
     def __init__(self, conninfo, **options):
         super().__init__(conninfo, **options)
-        self.closed = False
         _UnreachablePool.instances.append(self)
 
     def wait(self, timeout):
         from psycopg_pool import PoolTimeout
         raise PoolTimeout(f"couldn't get a connection to {self.conninfo}")
-
-    def close(self):
-        self.closed = True
 
 
 def test_get_checkpointer_raises_without_leaking_credentials_when_database_unreachable(monkeypatch):
@@ -145,11 +145,7 @@ class _ClosablePool(_FakePool):
 
     def __init__(self, conninfo, **options):
         super().__init__(conninfo, **options)
-        self.closed = False
         _ClosablePool.instances.append(self)
-
-    def close(self):
-        self.closed = True
 
 
 @pytest.mark.parametrize(
