@@ -102,6 +102,9 @@ def _run_research(graph: Any, thread_id: str, query: str, provider: Optional[str
             previous = graph.get_state(config).values or {}
             awaiting_clarification = previous.get("clarity_status") == "needs_clarification"
             inputs = build_initial_inputs(query, awaiting_clarification)
+            # The result is assembled from this run's own updates, never re-read from the
+            # checkpoint, which another run on the same thread could have advanced.
+            run_values = {key: value for key, value in inputs.items() if key != "messages"}
             # "tasks" announces each node as it starts (its result event is skipped);
             # "updates" carries the node's state changes once it completes.
             for mode, chunk in graph.stream(inputs, config, stream_mode=["tasks", "updates"]):
@@ -110,11 +113,11 @@ def _run_research(graph: Any, thread_id: str, query: str, provider: Optional[str
                         emit(format_sse(EVENT_STAGE_STARTED, {"node": chunk["name"]}))
                     continue
                 for node, node_update in chunk.items():
+                    run_values.update(node_update or {})
                     emit(format_sse(EVENT_STAGE, summarize_stage(node, node_update)))
-            final_state = graph.get_state(config).values or {}
             active_provider = get_active_provider()[0]
         elapsed_ms = int((time.monotonic() - started) * 1000)
-        emit(format_sse(EVENT_RESULT, build_result(final_state, active_provider, elapsed_ms)))
+        emit(format_sse(EVENT_RESULT, build_result(run_values, active_provider, elapsed_ms)))
     except Exception:
         # This thread is the request's top-level boundary: the full trace goes to the
         # server log and the client receives a generic message without internals.
