@@ -81,3 +81,9 @@ def test_build_initial_inputs_clarification_preserves_state():
     assert "attempts" not in inputs
     assert "research_data" not in inputs
     assert "confidence_score" not in inputs
+
+
+def test_build_initial_inputs_resets_used_mock_on_every_turn():
+    """ADR-009: a clarifying question answered by a fallback must not mark the next turn as mock."""
+    assert build_initial_inputs("What is OpenAI?", is_clarification=False)["used_mock"] is False
+    assert build_initial_inputs("I meant Apple Corp", is_clarification=True)["used_mock"] is False
