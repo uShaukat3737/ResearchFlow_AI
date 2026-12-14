@@ -29,6 +29,13 @@ PROVIDER_KEY_ENV_VARS = (
 # Set by Vercel; a local Ollama server is never reachable from there.
 VERCEL_ENV = "VERCEL"
 
+# Per-request limits for hosted providers. A hung call fails over to the agent's fallback
+# instead of running into the serverless function limit; app/server/api.py budgets a whole
+# run against these (RUN_DEADLINE_SECONDS). Synthesis writes the long report, so it gets more.
+LLM_REQUEST_TIMEOUT_SECONDS = 20.0
+SYNTHESIS_REQUEST_TIMEOUT_SECONDS = 45.0
+LLM_MAX_RETRIES = 1
+
 
 def _is_real_key(value: str) -> bool:
     """Empty values, `your_...` templates and `placeholder` count as absent (mock fallback)."""
@@ -112,7 +119,8 @@ def get_llm(temperature: float = 0.0, is_synthesis: bool = False):
     Falls back gracefully to None (mock mode) if no active keys are found.
     """
     provider, api_key = get_active_provider()
-    
+    timeout = SYNTHESIS_REQUEST_TIMEOUT_SECONDS if is_synthesis else LLM_REQUEST_TIMEOUT_SECONDS
+
     if not provider:
         logger.info("LLM Router: No active API credentials found. Falling back to high-fidelity mock data.")
         return None
@@ -137,7 +145,9 @@ def get_llm(temperature: float = 0.0, is_synthesis: bool = False):
         return ChatOpenAI(
             model=model_name,
             temperature=temperature,
-            api_key=api_key
+            api_key=api_key,
+            timeout=timeout,
+            max_retries=LLM_MAX_RETRIES,
         )
         
     elif provider == PROVIDER_ANTHROPIC:
@@ -147,7 +157,9 @@ def get_llm(temperature: float = 0.0, is_synthesis: bool = False):
         return ChatAnthropic(
             model=model_name,
             temperature=temperature,
-            api_key=api_key
+            api_key=api_key,
+            timeout=timeout,
+            max_retries=LLM_MAX_RETRIES,
         )
         
     elif provider == PROVIDER_GOOGLE:
@@ -157,7 +169,9 @@ def get_llm(temperature: float = 0.0, is_synthesis: bool = False):
         return ChatGoogleGenerativeAI(
             model=model_name,
             temperature=temperature,
-            google_api_key=api_key
+            google_api_key=api_key,
+            timeout=timeout,
+            max_retries=LLM_MAX_RETRIES,
         )
         
     elif provider == PROVIDER_GROQ:
@@ -170,7 +184,9 @@ def get_llm(temperature: float = 0.0, is_synthesis: bool = False):
             model=model_name,
             temperature=temperature,
             api_key=api_key,
-            base_url="https://api.groq.com/openai/v1"
+            base_url="https://api.groq.com/openai/v1",
+            timeout=timeout,
+            max_retries=LLM_MAX_RETRIES,
         )
         
         # Override with_structured_output to default to function_calling for Groq compatibility
