@@ -23,8 +23,8 @@ def run_synthesis_agent(state: ResearchAssistantState) -> dict:
         return {"messages": [AIMessage(content=f"Research unavailable due to {degraded}")]}
 
     messages = state.get("messages", [])
-    from app.utils.llm_router import resolve_query_context
-    latest_query = resolve_query_context(messages)
+    from app.utils.llm_router import resolve_query_context_with_fallback
+    latest_query, query_from_heuristic = resolve_query_context_with_fallback(messages)
     research_data = state.get("research_data") or []
 
 
@@ -47,7 +47,9 @@ def run_synthesis_agent(state: ResearchAssistantState) -> dict:
             safe_research = escape_prompt_delimiters(research_str)
             human_msg = HumanMessage(content=SYNTHESIS_HUMAN_PROMPT.format(research_data=safe_research))
             response = llm.invoke([system_msg, human_msg])
-            return {"messages": [AIMessage(content=response.content)]}
+            # A report written for a heuristic query is a fallback too (ADR-009)
+            mock_flag = {"used_mock": True} if query_from_heuristic else {}
+            return {"messages": [AIMessage(content=response.content)], **mock_flag}
         except Exception as e:
             classification = classify_llm_error(e)
             if classification:

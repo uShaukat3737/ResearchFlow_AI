@@ -243,15 +243,24 @@ def resolve_query_context(messages: list) -> str:
     Uses the active LLM to condense and rephrase the entire conversation history
     into a single, self-contained, and highly descriptive research query.
     """
+    return resolve_query_context_with_fallback(messages)[0]
+
+
+def resolve_query_context_with_fallback(messages: list) -> Tuple[str, bool]:
+    """Like resolve_query_context, and also reports whether the query came from the heuristic.
+
+    FALLBACK: when no LLM is configured, or condensation fails or returns nothing, a
+    multi-turn conversation is rewritten by a fixed rule; the flag is then True (ADR-009).
+    """
     from langchain_core.messages import HumanMessage, AIMessage
     
     user_inputs = [m.content for m in messages if isinstance(m, HumanMessage)]
     if not user_inputs:
-        return "General Business Research"
+        return "General Business Research", False
         
     # If there is only one user input, return it directly to save an API call
     if len(user_inputs) == 1:
-        return user_inputs[0]
+        return user_inputs[0], False
         
     from app.prompts.sanitize import escape_prompt_delimiters
 
@@ -314,13 +323,13 @@ Rephrased query:"""
             condensed = response.content.strip().strip('"').strip("'")
             if condensed:
                 logger.info(f"LLM Query Context Resolver: Resolved multi-turn history to '{condensed}'")
-                return condensed
+                return condensed, False
         except Exception as e:
             logger.warning(f"LLM query condensation failed, falling back to rule: {e}")
             
     # Heuristics-based fallback if LLM is unavailable
     orig_query = user_inputs[0]
     clarification = user_inputs[-1]
-    return f"for company/subject '{clarification}': {orig_query}"
+    return f"for company/subject '{clarification}': {orig_query}", True
 
 

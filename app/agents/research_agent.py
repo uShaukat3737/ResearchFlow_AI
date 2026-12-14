@@ -37,14 +37,14 @@ def run_research_agent(state: ResearchAssistantState) -> dict:
     if attempts >= MAX_ATTEMPTS:
         return {"research_data": current_data, "attempts": attempts, "confidence_score": 0}
 
-    from app.utils.llm_router import resolve_query_context
-    latest_query = resolve_query_context(messages)
+    from app.utils.llm_router import resolve_query_context_with_fallback
+    latest_query, query_from_heuristic = resolve_query_context_with_fallback(messages)
     feedback = state.get("validator_feedback") or "No prior feedback. Initial search round."
 
 
     llm = get_llm(temperature=0.0, is_synthesis=False)
     # Agents only ever write used_mock=True, so a live node cannot hide an earlier fallback (ADR-009)
-    used_mock = llm is None
+    used_mock = llm is None or query_from_heuristic
 
     # Step 1: Formulate search query.
     search_query = str(latest_query)
