@@ -1,0 +1,1 @@
+- [Checkpointer review 2026-12-14](checkpointer-review-2026-12-14.md) — open LOW/INFO items: classify_llm_error substring matching, thread_id trust in the API, pooler pipeline mode
