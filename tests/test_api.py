@@ -593,3 +593,37 @@ def test_real_client_disconnect_stops_the_run_before_the_next_node():
         graph.release.set()
         server.should_exit = True
         server_thread.join(timeout=10)
+
+
+def test_disconnect_is_detected_whatever_asgi_spec_the_server_reports():
+    """From ASGI spec 2.4 Starlette stops listening for disconnects; the run must still stop."""
+    import asyncio
+    import uuid
+
+    from app.server.api import ResearchRequest, _RunStreamResponse, _start_research
+
+    graph = _ObservedGatedGraph()
+
+    async def client_leaves_mid_node():
+        disconnected = asyncio.Event()
+
+        async def receive():
+            await disconnected.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message):
+            pass  # a 2.4 server may accept sends after a disconnect without raising
+
+        stream = _start_research(graph, ResearchRequest(thread_id=uuid.uuid4(), query="Apple"), on_finish=lambda: None)
+        scope = {"type": "http", "asgi": {"version": "3.0", "spec_version": "2.4"}}
+        response_task = asyncio.create_task(_RunStreamResponse(stream)(scope, receive, send))
+        assert await asyncio.to_thread(graph.started.wait, 10)
+        disconnected.set()
+        await asyncio.sleep(0.2)
+        graph.release.set()
+        await asyncio.wait_for(response_task, timeout=10)
+
+    asyncio.run(client_leaves_mid_node())
+
+    assert graph.done.wait(timeout=10), "the run never ended"
+    assert graph.nodes_run == ["clarity_agent"], "no further node runs for a client that left"
