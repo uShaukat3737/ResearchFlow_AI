@@ -6,7 +6,7 @@ import time
 import uuid
 from typing import Any, AsyncIterator, Callable, List, Optional
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
@@ -162,6 +162,8 @@ def create_api(graph_factory: Callable[[], Any] = create_research_graph) -> Fast
 
     @api.post("/api/research")
     async def research(request: ResearchRequest) -> StreamingResponse:
+        if request.provider is not None and request.provider not in get_configured_providers():
+            raise HTTPException(status_code=400, detail=f"Provider '{request.provider}' is not configured.")
         graph = await run_in_threadpool(get_graph)
         return StreamingResponse(_research_events(graph, request), media_type="text/event-stream", headers=SSE_HEADERS)
 
