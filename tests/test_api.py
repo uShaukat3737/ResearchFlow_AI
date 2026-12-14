@@ -507,3 +507,29 @@ def test_result_reports_whether_the_run_used_mock_data(client):
     assert live[0] == offline[0] == "result"
     assert live[1]["used_mock"] is False
     assert offline[1]["used_mock"] is True, "no keys are configured, so every agent used its fallback"
+
+
+def test_result_is_sent_only_after_the_run_releases_its_capacity(monkeypatch):
+    """A client that sends its next turn the instant a result arrives must not be turned away."""
+    import threading
+    import time
+
+    import app.server.api as api_module
+
+    class _SlowReleaseSemaphore(threading.BoundedSemaphore):
+        def release(self, n=1):
+            time.sleep(0.5)  # widens the window between the result event and the release
+            super().release(n)
+
+    monkeypatch.setattr(api_module, "MAX_CONCURRENT_RUNS", 1)
+    monkeypatch.setattr(threading, "BoundedSemaphore", _SlowReleaseSemaphore)
+    with TestClient(create_api()) as test_client:
+        thread_id = _new_thread(test_client)
+        query = {"thread_id": thread_id, "query": "Provide an earnings report on Microsoft"}
+        with test_client.stream("POST", "/api/research", json=query) as first:
+            for line in first.iter_lines():
+                if line == "event: result":
+                    break
+            follow_up = test_client.post("/api/research", json={**query, "query": "And Apple?"})
+
+    assert follow_up.status_code == 200
