@@ -5,7 +5,10 @@ from fastapi.testclient import TestClient
 from app.server.api import create_api
 from app.utils import llm_router
 
-KEY_ENV_VARS = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "TAVILY_API_KEY", "LLM_PROVIDER")
+KEY_ENV_VARS = (
+    "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "TAVILY_API_KEY", "LLM_PROVIDER",
+    "DATABASE_URL", "VERCEL",
+)
 
 
 @pytest.fixture(autouse=True)
@@ -153,10 +156,12 @@ def test_pipeline_failure_streams_generic_error_event(monkeypatch):
     [
         ({"query": "Apple", "provider": "anthropic"}, 400),  # not configured in this environment
         ({"query": "Apple", "thread_id": "../../etc"}, 422),
+        ({"query": "Apple", "thread_id": "00000000-0000-0000-0000-000000000000"}, 422),
+        ({"query": "Apple", "thread_id": "a8098c1a-f86e-11da-bd1a-00112444be1e"}, 422),  # uuid1: predictable
         ({"query": "   "}, 422),
         ({"query": "x" * 4001}, 422),
     ],
-    ids=["unconfigured-provider", "non-uuid-thread", "blank-query", "oversized-query"],
+    ids=["unconfigured-provider", "non-uuid-thread", "nil-uuid-thread", "uuid1-thread", "blank-query", "oversized-query"],
 )
 def test_research_rejects_invalid_requests(client, payload, status):
     body = {"thread_id": _new_thread(client), **payload}
@@ -165,6 +170,7 @@ def test_research_rejects_invalid_requests(client, payload, status):
 
     assert response.status_code == status
     assert response.headers["content-type"].startswith("application/json")
+    assert "anthropic" not in response.text, "client input must not be reflected in errors"
 
 
 def test_research_returns_503_while_checkpoint_database_is_unavailable_and_retries():
@@ -185,7 +191,8 @@ def test_research_returns_503_while_checkpoint_database_is_unavailable_and_retri
         up = test_client.post("/api/research", json={"thread_id": thread_id, "query": "Apple"})
 
     assert down.status_code == 503
-    assert down.json()["detail"] == "Could not connect to the checkpoint database (PoolTimeout)."
+    detail = down.json()["detail"]
+    assert "PoolTimeout" not in detail and "DATABASE_URL" not in detail, "do not reveal deployment configuration"
     assert up.status_code == 200, "a later request must retry building the graph"
 
 
@@ -221,3 +228,14 @@ def test_research_announces_each_stage_before_it_completes(client):
         ("stage_started", "validator_agent"), ("stage", "validator_agent"),
         ("stage_started", "synthesis_agent"), ("stage", "synthesis_agent"),
     ]
+
+
+def test_result_sources_drop_non_http_urls():
+    from app.server.events import summarize_sources
+
+    sources = summarize_sources([
+        {"title": "Fine", "url": "https://example.com/a", "content": "ok"},
+        {"title": "Evil", "url": "javascript:alert(1)", "content": "x"},
+    ])
+
+    assert [s["url"] for s in sources] == ["https://example.com/a", ""]
