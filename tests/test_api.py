@@ -188,10 +188,13 @@ def test_research_returns_503_while_checkpoint_database_is_unavailable_and_retri
     assert up.status_code == 200, "a later request must retry building the graph"
 
 
-def test_vercel_entrypoint_exposes_the_api_as_app():
+def test_vercel_entrypoint_exposes_the_api_as_app(monkeypatch):
     """Vercel's Python runtime serves the module-level `app` of api/index.py."""
     import importlib.util
     import os
+
+    # A developer's .env must not leak real keys into the rest of the offline suite.
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *args, **kwargs: False)
 
     path = os.path.join(os.path.dirname(__file__), "..", "api", "index.py")
     spec = importlib.util.spec_from_file_location("vercel_api_index", path)
