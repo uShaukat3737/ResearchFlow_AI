@@ -536,3 +536,60 @@ def test_result_is_sent_only_after_the_run_releases_its_capacity(monkeypatch):
             follow_up = test_client.post("/api/research", json={**query, "query": "And Apple?"})
 
     assert follow_up.status_code == 200
+
+
+class _ObservedGatedGraph(_GatedThreeNodeGraph):
+    """Also signals when its stream is finished or closed, i.e. when the run is over."""
+
+    def __init__(self):
+        import threading
+
+        super().__init__()
+        self.done = threading.Event()
+
+    def stream(self, inputs, config, stream_mode):
+        try:
+            yield from super().stream(inputs, config, stream_mode)
+        finally:
+            self.done.set()
+
+
+def test_real_client_disconnect_stops_the_run_before_the_next_node():
+    """End to end through uvicorn: a browser that closes the page mid-node stops the pipeline."""
+    import json
+    import socket
+    import threading
+    import time
+    import uuid
+
+    import uvicorn
+
+    graph = _ObservedGatedGraph()
+    server = uvicorn.Server(uvicorn.Config(
+        create_api(graph_factory=lambda: graph), host="127.0.0.1", port=0, log_level="warning",
+    ))
+    server_thread = threading.Thread(target=server.run, daemon=True)
+    server_thread.start()
+    try:
+        deadline = time.monotonic() + 10
+        while not server.started:
+            assert time.monotonic() < deadline, "uvicorn did not start"
+            time.sleep(0.01)
+        port = server.servers[0].sockets[0].getsockname()[1]
+
+        body = json.dumps({"thread_id": str(uuid.uuid4()), "query": "Apple"}).encode()
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as client:
+            client.sendall(
+                b"POST /api/research HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n"
+                + f"Content-Length: {len(body)}\r\n\r\n".encode() + body
+            )
+            assert graph.started.wait(timeout=10), "the run never started"
+        time.sleep(0.5)  # the client is gone; give the server time to notice before the node finishes
+        graph.release.set()
+
+        assert graph.done.wait(timeout=10), "the run never ended"
+        assert graph.nodes_run == ["clarity_agent"], "no further node runs for a client that left"
+    finally:
+        graph.release.set()
+        server.should_exit = True
+        server_thread.join(timeout=10)
