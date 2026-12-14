@@ -9,6 +9,8 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 DATABASE_URL_ENV = "DATABASE_URL"
+# Set by Vercel in every build and function environment.
+VERCEL_ENV = "VERCEL"
 
 # Serverless instances each hold their own pool, so keep it small to stay under
 # the database's connection limit when many instances run concurrently.
@@ -67,11 +69,17 @@ def get_checkpointer() -> Union[PostgresSaver, MemorySaver]:
     Uses a pooled PostgresSaver when DATABASE_URL is set, so state survives across
     serverless instances. Build the graph once per process: each call opens a new pool.
 
-    FALLBACK: returns a fresh in-memory MemorySaver when DATABASE_URL is absent or a placeholder.
-    A configured but unreachable database raises CheckpointerUnavailableError instead of
-    falling back, since silently losing cross-request state is the failure ADR-007 prevents.
+    FALLBACK: returns a fresh in-memory MemorySaver when DATABASE_URL is absent or a placeholder,
+    except on Vercel, where that raises CheckpointerUnavailableError. A configured but unreachable
+    database also raises instead of falling back, since silently losing cross-request state is
+    the failure ADR-007 prevents.
     """
     db_url = _get_database_url()
     if db_url is None:
+        if os.getenv(VERCEL_ENV):
+            raise CheckpointerUnavailableError(
+                f"{DATABASE_URL_ENV} is not set. In-memory checkpointing is refused on Vercel, "
+                "where each request may run on a different instance."
+            )
         return MemorySaver()
     return _create_postgres_checkpointer(db_url)
