@@ -92,8 +92,19 @@ class ResearchRequest(BaseModel):
         return value
 
 
-def _run_research(graph: Any, thread_id: str, query: str, provider: Optional[str], emit: Callable[[str], None]) -> None:
-    """Runs one turn of the pipeline, emitting SSE chunks. Executes in a worker thread."""
+def _run_research(
+    graph: Any,
+    thread_id: str,
+    query: str,
+    provider: Optional[str],
+    emit: Callable[[str], None],
+    cancelled: threading.Event,
+) -> None:
+    """Runs one turn of the pipeline, emitting SSE chunks. Executes in a worker thread.
+
+    Stops before the next node once `cancelled` is set (the client disconnected): the node
+    already running finishes, and the checkpoint stays at the last completed node.
+    """
     started = time.monotonic()
     config = {"configurable": {"thread_id": thread_id}}
     try:
@@ -111,10 +122,15 @@ def _run_research(graph: Any, thread_id: str, query: str, provider: Optional[str
                 if mode == "tasks":
                     if "result" not in chunk:
                         emit(format_sse(EVENT_STAGE_STARTED, {"node": chunk["name"]}))
-                    continue
-                for node, node_update in chunk.items():
-                    run_values.update(node_update or {})
-                    emit(format_sse(EVENT_STAGE, summarize_stage(node, node_update)))
+                else:
+                    for node, node_update in chunk.items():
+                        run_values.update(node_update or {})
+                        emit(format_sse(EVENT_STAGE, summarize_stage(node, node_update)))
+                # Checked before pulling the next chunk, since pulling is what runs the next node.
+                # Leaving the loop closes the stream generator, so no further node starts.
+                if cancelled.is_set():
+                    logger.info("Research run cancelled: client disconnected")
+                    return
             active_provider = get_active_provider()[0]
         elapsed_ms = int((time.monotonic() - started) * 1000)
         emit(format_sse(EVENT_RESULT, build_result(run_values, active_provider, elapsed_ms)))
@@ -133,6 +149,7 @@ def _start_research(graph: Any, request: ResearchRequest, on_finish: Callable[[]
     """
     loop = asyncio.get_running_loop()
     chunks: "asyncio.Queue[Optional[str]]" = asyncio.Queue()
+    cancelled = threading.Event()
 
     def emit(chunk: Optional[str]) -> None:
         try:
@@ -142,7 +159,7 @@ def _start_research(graph: Any, request: ResearchRequest, on_finish: Callable[[]
 
     def worker() -> None:
         try:
-            _run_research(graph, str(request.thread_id), request.query, request.provider, emit)
+            _run_research(graph, str(request.thread_id), request.query, request.provider, emit, cancelled)
         finally:
             on_finish()
             emit(None)
@@ -150,19 +167,23 @@ def _start_research(graph: Any, request: ResearchRequest, on_finish: Callable[[]
     # A dedicated thread (not the request's threadpool) keeps the provider override
     # in one context for the whole synchronous graph run.
     threading.Thread(target=worker, name="research-pipeline", daemon=True).start()
-    return _drain(chunks)
+    return _drain(chunks, cancelled)
 
 
-async def _drain(chunks: "asyncio.Queue[Optional[str]]") -> AsyncIterator[str]:
-    while True:
-        try:
-            chunk = await asyncio.wait_for(chunks.get(), timeout=SSE_HEARTBEAT_SECONDS)
-        except asyncio.TimeoutError:
-            yield SSE_HEARTBEAT
-            continue
-        if chunk is None:
-            return
-        yield chunk
+async def _drain(chunks: "asyncio.Queue[Optional[str]]", cancelled: threading.Event) -> AsyncIterator[str]:
+    try:
+        while True:
+            try:
+                chunk = await asyncio.wait_for(chunks.get(), timeout=SSE_HEARTBEAT_SECONDS)
+            except asyncio.TimeoutError:
+                yield SSE_HEARTBEAT
+                continue
+            if chunk is None:
+                return
+            yield chunk
+    finally:
+        # Runs when the stream ends or is abandoned (client disconnect closes this generator).
+        cancelled.set()
 
 
 def create_api(graph_factory: Callable[[], Any] = create_research_graph) -> FastAPI:
