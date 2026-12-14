@@ -915,3 +915,20 @@ def test_agent_fallbacks_set_used_mock(agent_module, mode, expected):
     assert bool(result.get("used_mock")) is expected, f"{agent_module} in {mode} mode"
     if not expected:
         assert "used_mock" not in result, "agents only ever write True, so a live node cannot hide an earlier fallback"
+
+
+def test_mock_search_results_set_used_mock(monkeypatch):
+    """ADR-009: a live LLM over canned search results (no Tavily key) is still mock data."""
+    from app.agents.research_agent import run_research_agent
+
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    llm = MagicMock()
+    llm.invoke.return_value = MagicMock(content="Microsoft earnings")
+    llm.with_structured_output.return_value.invoke.return_value = MagicMock(confidence_score=7)
+
+    with patch("app.agents.research_agent.get_llm", return_value=llm), \
+         patch("app.utils.llm_router.get_llm", return_value=None):
+        result = run_research_agent({"messages": [HumanMessage("Microsoft earnings")], "attempts": 0})
+
+    assert result["research_data"], "the canned results are still returned"
+    assert result.get("used_mock") is True
