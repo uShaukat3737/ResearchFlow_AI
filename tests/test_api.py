@@ -117,7 +117,8 @@ class _RecordingGraph:
         self.provider_seen_by_node = llm_router.get_active_provider()[0]
         if self.fail:
             raise KeyError("internal detail that must not reach the client")
-        yield {"clarity_agent": {"clarity_status": "clear"}}
+        yield "tasks", {"id": "t1", "name": "clarity_agent", "input": {}, "triggers": ()}
+        yield "updates", {"clarity_agent": {"clarity_status": "clear"}}
 
 
 def test_requested_provider_applies_to_agents_inside_the_pipeline(monkeypatch):
@@ -203,3 +204,20 @@ def test_vercel_entrypoint_exposes_the_api_as_app(monkeypatch):
 
     with TestClient(module.app) as test_client:
         assert test_client.get("/api/providers").status_code == 200
+
+
+def test_research_announces_each_stage_before_it_completes(client):
+    events = _read_events(client.post(
+        "/api/research", json={"thread_id": _new_thread(client), "query": "Tell me about Acme Corp revenue"}
+    ))
+
+    trace = [(name, data["node"]) for name, data in events if name in ("stage_started", "stage")]
+    # Low mock confidence for an unknown company: research and validation loop until sufficient.
+    assert trace == [
+        ("stage_started", "clarity_agent"), ("stage", "clarity_agent"),
+        ("stage_started", "research_agent"), ("stage", "research_agent"),
+        ("stage_started", "validator_agent"), ("stage", "validator_agent"),
+        ("stage_started", "research_agent"), ("stage", "research_agent"),
+        ("stage_started", "validator_agent"), ("stage", "validator_agent"),
+        ("stage_started", "synthesis_agent"), ("stage", "synthesis_agent"),
+    ]
