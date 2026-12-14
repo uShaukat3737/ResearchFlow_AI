@@ -947,3 +947,31 @@ def test_synthesis_passes_literal_braces_through_unchanged():
     assert "Explain the {revenue} field" in joined
     assert 'payload {"revenue": 391}' in joined
     assert "{{" not in joined and "}}" not in joined
+
+
+@pytest.mark.parametrize("agent_module", ["research_agent", "synthesis_agent"])
+def test_heuristic_query_condensation_sets_used_mock(agent_module):
+    """ADR-009: when condensing a multi-turn conversation fails, the agents work from a heuristic query."""
+    import importlib
+
+    from langchain_core.messages import AIMessage
+
+    run = getattr(importlib.import_module(f"app.agents.{agent_module}"), f"run_{agent_module}")
+    agent_llm = MagicMock()
+    agent_llm.invoke.return_value = MagicMock(content="Spotify CTO")
+    agent_llm.with_structured_output.return_value.invoke.return_value = MagicMock(confidence_score=7)
+    failing_condenser = MagicMock()
+    failing_condenser.invoke.side_effect = RuntimeError("connection reset")
+    state = {
+        "messages": [HumanMessage("who is their cto?"), AIMessage("Which company?"), HumanMessage("Spotify")],
+        "attempts": 0,
+        "research_data": list(LIVE_SEARCH_RESULT),
+    }
+
+    with patch(f"app.agents.{agent_module}.get_llm", return_value=agent_llm), \
+         patch("app.utils.llm_router.get_llm", return_value=failing_condenser), \
+         patch("app.agents.research_agent.exec_tavily_search",
+               return_value=[{"title": "New", "url": "https://new.example.com", "content": "new"}]):
+        result = run(state)
+
+    assert result.get("used_mock") is True
