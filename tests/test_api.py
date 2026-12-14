@@ -280,3 +280,32 @@ def test_second_request_on_a_running_thread_is_rejected_with_409():
     assert first["response"].status_code == 200
     assert other_thread.status_code == 200, "other conversations are not blocked"
     assert after.status_code == 200, "the thread is released when its run ends"
+
+
+class _ForeignCheckpointGraph(_RecordingGraph):
+    """Its checkpoint holds another run's report: the result must come from this run's own updates."""
+
+    def get_state(self, config):
+        from types import SimpleNamespace
+        from langchain_core.messages import AIMessage
+        return SimpleNamespace(values={"clarity_status": "clear", "messages": [AIMessage("FOREIGN REPORT")]})
+
+    def stream(self, inputs, config, stream_mode):
+        from langchain_core.messages import AIMessage
+        yield "updates", {"clarity_agent": {"clarity_status": "clear"}}
+        yield "updates", {"research_agent": {"confidence_score": 7, "attempts": 1, "research_data": [
+            {"title": "Own", "url": "https://own.example.com", "content": "own data"}]}}
+        yield "updates", {"synthesis_agent": {"messages": [AIMessage("OWN REPORT")]}}
+
+
+def test_result_is_built_from_the_runs_own_updates():
+    with TestClient(create_api(graph_factory=_ForeignCheckpointGraph)) as test_client:
+        events = _read_events(test_client.post(
+            "/api/research", json={"thread_id": _new_thread(test_client), "query": "Apple"}
+        ))
+
+    name, result = events[-1]
+    assert name == "result"
+    assert result["message"] == "OWN REPORT"
+    assert result["confidence_score"] == 7
+    assert [s["url"] for s in result["sources"]] == ["https://own.example.com"]
