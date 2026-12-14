@@ -1,6 +1,8 @@
+import atexit
 import logging
 import os
-from typing import TYPE_CHECKING, Optional, Union
+import threading
+from typing import TYPE_CHECKING, Dict, Optional, Union
 
 from langgraph.checkpoint.memory import MemorySaver
 
@@ -37,6 +39,10 @@ POSTGRES_CONNECTION_KWARGS = {
 }
 
 logger = logging.getLogger(__name__)
+
+# One pooled saver per process per DATABASE_URL (ADR-007), so repeated graph builds reuse it.
+_postgres_checkpointers: Dict[str, "PostgresSaver"] = {}
+_postgres_checkpointers_lock = threading.Lock()
 
 
 class CheckpointerUnavailableError(RuntimeError):
@@ -84,7 +90,19 @@ def _create_postgres_checkpointer(db_url: str) -> "PostgresSaver":
         # Unexpected (programming) errors propagate unchanged, but the pool's workers must stop.
         pool.close()
         raise
+    atexit.register(pool.close)
     return saver
+
+
+def _get_postgres_checkpointer(db_url: str) -> "PostgresSaver":
+    # The lock keeps concurrent first requests from each opening a pool. Failures are not
+    # cached, so a later call retries after a transient outage.
+    with _postgres_checkpointers_lock:
+        saver = _postgres_checkpointers.get(db_url)
+        if saver is None:
+            saver = _create_postgres_checkpointer(db_url)
+            _postgres_checkpointers[db_url] = saver
+        return saver
 
 
 def get_checkpointer() -> Union["PostgresSaver", MemorySaver]:
@@ -92,7 +110,7 @@ def get_checkpointer() -> Union["PostgresSaver", MemorySaver]:
     Creates the checkpointer that persists conversation state across graph invocations (ADR-007).
 
     Uses a pooled PostgresSaver when DATABASE_URL is set, so state survives across
-    serverless instances. Build the graph once per process: each call opens a new pool.
+    serverless instances. The saver and its pool are shared per process per URL.
 
     FALLBACK: returns a fresh in-memory MemorySaver when DATABASE_URL is absent or a placeholder,
     except on Vercel, where that raises CheckpointerUnavailableError. A configured but unreachable
@@ -107,4 +125,4 @@ def get_checkpointer() -> Union["PostgresSaver", MemorySaver]:
                 "where each request may run on a different instance."
             )
         return MemorySaver()
-    return _create_postgres_checkpointer(db_url)
+    return _get_postgres_checkpointer(db_url)

@@ -9,6 +9,12 @@ from psycopg_pool import ConnectionPool
 from app.memory import checkpoint
 
 
+@pytest.fixture(autouse=True)
+def _fresh_checkpointer_cache(monkeypatch):
+    """Each test sees an empty per-process Postgres saver cache."""
+    monkeypatch.setattr(checkpoint, "_postgres_checkpointers", {})
+
+
 @pytest.mark.parametrize("db_url", [None, "", "   ", "placeholder", "postgresql://your_user:your_password@host/db"])
 def test_get_checkpointer_falls_back_to_memory_saver_without_real_database_url(monkeypatch, db_url):
     if db_url is None:
