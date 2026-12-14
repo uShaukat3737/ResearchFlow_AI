@@ -236,6 +236,12 @@ npm test
 
 ---
 
+## Known Issues
+
+Open issues, deployment caveats and unverified behaviour are tracked in [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+
+---
+
 ## Architectural Design Decisions (ADRs)
 
 Key engineering patterns and architectural choices are recorded in `.claude/commons/decisions/`:
