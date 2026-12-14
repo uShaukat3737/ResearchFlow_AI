@@ -249,8 +249,13 @@ def create_api(graph_factory: Callable[[], Any] = create_research_graph) -> Fast
         except BaseException:
             finish_run(thread_id)
             raise
-        # The worker releases the thread and its slot when the run ends, even after a disconnect.
-        events = _start_research(graph, request, on_finish=lambda: finish_run(thread_id))
+        # Once started, the worker releases the thread and its slot when the run ends, even
+        # after a disconnect; if it cannot start, nothing else will, so release here.
+        try:
+            events = _start_research(graph, request, on_finish=lambda: finish_run(thread_id))
+        except BaseException:
+            finish_run(thread_id)
+            raise
         return StreamingResponse(events, media_type="text/event-stream", headers=SSE_HEADERS)
 
     return api
