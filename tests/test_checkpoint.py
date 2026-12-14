@@ -113,3 +113,41 @@ def test_real_pool_unreachable_database_exposes_no_credentials(monkeypatch, capl
     for text in (str(exc), repr(exc), caplog.text):
         assert "s3cr3t-pw" not in text
         assert "leakuser" not in text
+
+
+class _ClosablePool(_FakePool):
+    instances = []
+
+    def __init__(self, conninfo, **options):
+        super().__init__(conninfo, **options)
+        self.closed = False
+        _ClosablePool.instances.append(self)
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.mark.parametrize(
+    "setup_error, expected",
+    [
+        (lambda: __import__("psycopg").errors.InsufficientPrivilege("permission denied for schema public"),
+         "CheckpointerUnavailableError"),
+        (lambda: ValueError("unexpected bug in setup"), "ValueError"),
+    ],
+    ids=["database-error-is-wrapped", "programming-error-propagates"],
+)
+def test_pool_is_closed_when_checkpointer_setup_fails(monkeypatch, setup_error, expected):
+    class _FailingSaver(_FakePostgresSaver):
+        def setup(self):
+            raise setup_error()
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:pw@db.example.com/research")
+    monkeypatch.setattr(_ClosablePool, "instances", [])
+    monkeypatch.setattr(checkpoint, "ConnectionPool", _ClosablePool)
+    monkeypatch.setattr(checkpoint, "PostgresSaver", _FailingSaver)
+
+    with pytest.raises(Exception) as exc_info:
+        checkpoint.get_checkpointer()
+
+    assert type(exc_info.value).__name__ == expected
+    assert _ClosablePool.instances[0].closed, "pool workers must stop on any creation failure"
