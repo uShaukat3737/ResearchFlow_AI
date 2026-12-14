@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 from langchain_core.messages import SystemMessage, HumanMessage
 from app.schemas.state import ResearchAssistantState
 from app.prompts.validator_prompt import VALIDATOR_SYSTEM_PROMPT
+from app.prompts.sanitize import escape_prompt_delimiters
 from app.utils.llm_router import get_llm, classify_llm_error
 
 logger = logging.getLogger(__name__)
@@ -40,9 +41,10 @@ def run_validator_agent(state: ResearchAssistantState) -> dict:
         try:
             structured_llm = llm.with_structured_output(ValidationAnalysis)
             
+            # Untrusted query and web content must not close their delimiters (ADR-008)
             system_msg = SystemMessage(content=VALIDATOR_SYSTEM_PROMPT.format(
-                query=latest_query,
-                research_data=research_str
+                query=escape_prompt_delimiters(latest_query),
+                research_data=escape_prompt_delimiters(research_str)
             ))
             
             human_msg = HumanMessage(content="Analyze the research data and provide your validation assessment.")

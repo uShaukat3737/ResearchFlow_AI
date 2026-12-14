@@ -4,6 +4,7 @@ import re
 from langchain_core.messages import SystemMessage, AIMessage, HumanMessage
 from app.schemas.state import ResearchAssistantState
 from app.prompts.synthesis_prompt import SYNTHESIS_SYSTEM_PROMPT, SYNTHESIS_HUMAN_PROMPT
+from app.prompts.sanitize import escape_prompt_delimiters
 from app.utils.llm_router import get_llm, classify_llm_error
 
 logger = logging.getLogger(__name__)
@@ -37,11 +38,12 @@ def run_synthesis_agent(state: ResearchAssistantState) -> dict:
     if llm is not None:
         try:
             # Escape user-supplied {} to prevent .format() injection
-            safe_query = latest_query.replace("{", "{{").replace("}", "}}")
+            safe_query = escape_prompt_delimiters(latest_query).replace("{", "{{").replace("}", "}}")
             system_msg = SystemMessage(content=SYNTHESIS_SYSTEM_PROMPT.format(query=safe_query))
             # Research data goes in HumanMessage — user-level authority, not system-level (ADR-006)
             # Escape braces so Tavily content with {} tokens doesn't corrupt .format()
-            safe_research = research_str.replace("{", "{{").replace("}", "}}")
+            # Web content must not close the <research_data> delimiter (ADR-008)
+            safe_research = escape_prompt_delimiters(research_str).replace("{", "{{").replace("}", "}}")
             human_msg = HumanMessage(content=SYNTHESIS_HUMAN_PROMPT.format(research_data=safe_research))
             response = llm.invoke([system_msg, human_msg])
             return {"messages": [AIMessage(content=response.content)]}

@@ -6,6 +6,7 @@ from langchain_core.messages import HumanMessage
 from app.schemas.state import ResearchAssistantState
 from app.tools.tavily_search import exec_tavily_search
 from app.prompts.research_prompt import RESEARCH_QUERY_PROMPT, RESEARCH_EVALUATION_PROMPT
+from app.prompts.sanitize import escape_prompt_delimiters
 from app.utils.llm_router import get_llm, classify_llm_error
 
 logger = logging.getLogger(__name__)
@@ -45,7 +46,10 @@ def run_research_agent(state: ResearchAssistantState) -> dict:
     search_query = str(latest_query)
     if llm is not None:
         try:
-            prompt_content = RESEARCH_QUERY_PROMPT.format(query=latest_query, feedback=feedback)
+            # Untrusted query and LLM feedback must not close their delimiters (ADR-008)
+            prompt_content = RESEARCH_QUERY_PROMPT.format(
+                query=escape_prompt_delimiters(latest_query), feedback=escape_prompt_delimiters(feedback)
+            )
             response = llm.invoke([HumanMessage(content=prompt_content)])
             search_query = response.content.strip().strip('"').strip("'")
         except Exception as e:
@@ -85,7 +89,9 @@ def run_research_agent(state: ResearchAssistantState) -> dict:
                 f"Title: {r['title']}\nContent: {r['content']}"
                 for r in deduped_new
             ])
-            eval_prompt = RESEARCH_EVALUATION_PROMPT.format(query=latest_query, results=results_str)
+            eval_prompt = RESEARCH_EVALUATION_PROMPT.format(
+                query=escape_prompt_delimiters(latest_query), results=escape_prompt_delimiters(results_str)
+            )
             eval_result = structured_eval.invoke([HumanMessage(content=eval_prompt)])
             confidence_score = eval_result.confidence_score
         except Exception as e:
