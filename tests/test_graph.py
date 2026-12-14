@@ -807,7 +807,8 @@ def test_degraded_mode_circuit_breaker():
     assert messages[-1].content == "Research unavailable due to LLM quota limits"
 
 def test_building_graph_does_not_import_unused_provider_sdks():
-    """Provider SDKs must load lazily so a deployment can ship only the provider it uses."""
+    """Provider SDKs and Postgres drivers must load lazily: a deployment ships only what it uses,
+    and offline runs do not pay their import cost."""
     import subprocess
     import sys
 
@@ -816,13 +817,14 @@ def test_building_graph_does_not_import_unused_provider_sdks():
         "import sys\n"
         "from app.graph.builder import create_research_graph\n"
         "create_research_graph()\n"
-        "loaded = [m for m in ('google.genai', 'langchain_google_genai', 'langchain_anthropic', 'langchain_openai') "
+        "loaded = [m for m in ('google.genai', 'langchain_google_genai', 'langchain_anthropic', 'langchain_openai', "
+        "'psycopg', 'psycopg_pool', 'langgraph.checkpoint.postgres') "
         "if m in sys.modules]\n"
         "print(','.join(loaded))\n"
     )
-    env = {k: v for k, v in os.environ.items() if k != "DATABASE_URL"}
+    env = {k: v for k, v in os.environ.items() if k not in ("DATABASE_URL", "VERCEL")}
     result = subprocess.run(
         [sys.executable, "-c", probe], cwd=project_root, env=env, capture_output=True, text=True, timeout=60
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "", f"provider SDKs imported eagerly: {result.stdout.strip()}"
+    assert result.stdout.strip() == "", f"optional dependencies imported eagerly: {result.stdout.strip()}"
