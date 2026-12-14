@@ -364,3 +364,26 @@ def test_run_after_a_cancelled_run_restarts_cleanly_on_the_same_thread():
     started = [c.split('"node": "')[1].split('"')[0] for c in chunks if c.startswith("event: stage_started")]
     assert started == ["clarity_agent", "research_agent", "synthesis_agent"]
     assert "Apple" in chunks[-1]
+
+
+def test_runs_beyond_the_per_instance_cap_are_rejected_with_429(monkeypatch):
+    import threading
+
+    import app.server.api as api_module
+
+    monkeypatch.setattr(api_module, "MAX_CONCURRENT_RUNS", 1)
+    graph = _BlockingGraph()
+    with TestClient(create_api(graph_factory=lambda: graph)) as test_client:
+        first_body = {"thread_id": _new_thread(test_client), "query": "Apple"}
+        runner = threading.Thread(target=lambda: test_client.post("/api/research", json=first_body))
+        runner.start()
+        assert graph.started.wait(timeout=10)
+
+        over_cap = test_client.post("/api/research", json={"thread_id": _new_thread(test_client), "query": "Apple"})
+
+        graph.release.set()
+        runner.join(timeout=10)
+        after = test_client.post("/api/research", json={"thread_id": _new_thread(test_client), "query": "Apple"})
+
+    assert over_cap.status_code == 429
+    assert after.status_code == 200, "capacity is returned when a run ends"
