@@ -40,11 +40,16 @@ export function createSseParser(onMessage: (message: SseMessage) => void): SsePa
 
   return {
     push(chunk: string) {
-      buffer += chunk;
-      const lines = buffer.split(/\r\n|\r|\n/);
-      // The last piece may be an incomplete line (or a lone "\r" awaiting its "\n").
-      buffer = lines.pop() ?? "";
-      if (buffer === "" && chunk.endsWith("\r")) buffer = "";
+      let text = buffer + chunk;
+      // A trailing "\r" may be the first half of a "\r\n" split across chunks: hold it back.
+      let held = "";
+      if (text.endsWith("\r")) {
+        held = "\r";
+        text = text.slice(0, -1);
+      }
+      const lines = text.split(/\r\n|\r|\n/);
+      // The last piece is an incomplete line until its terminator arrives.
+      buffer = (lines.pop() ?? "") + held;
       lines.forEach(processLine);
     },
     end() {
