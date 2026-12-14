@@ -157,9 +157,40 @@ TAVILY_API_KEY=tvly-your_tavily_key_here
 
 ## Running the Application
 
-ResearchFlow AI ships with two interfaces: a modern Streamlit web UI and a terminal CLI.
+ResearchFlow AI ships with three interfaces: the web app (deployable to Vercel), a Streamlit UI and a terminal CLI.
 
-### Option A — Streamlit Web UI (Recommended)
+### Option A — Web App (React + FastAPI, deployable to Vercel)
+
+The web UI lives in `web/` (Vite + React + TypeScript + Tailwind). It talks to a FastAPI layer (`app/server/`, exposed by `api/index.py`) that streams each agent's progress over Server-Sent Events.
+
+Run it locally with two terminals (requires Node 20+):
+
+```bash
+# Terminal 1 — API on http://127.0.0.1:8000
+.venv/bin/uvicorn api.index:app --reload --port 8000
+
+# Terminal 2 — UI on http://localhost:5173 (proxies /api to the API)
+npm install
+npm run dev
+```
+
+- **Provider picker** — lists only providers whose API keys are configured; with none, the app runs as an offline demo on mock data.
+- **Live pipeline** — each agent is shown as running, complete, or skipped while the run streams.
+- **Clarification turns** — vague questions get a clarifying question; the answer continues the same thread.
+- **Reports** — rendered markdown, collapsible sources, and a copy button.
+
+Frontend checks: `npm test` (Vitest), `npm run typecheck`, `npm run build`.
+
+#### Deploying to Vercel
+
+1. Import the repository in Vercel. `vercel.json` already configures the Vite build (`dist/`) and the Python function `api/index.py`, and routes `/api/*` to it.
+2. Add a Postgres database from the Vercel Marketplace (Neon or Supabase) and make sure `DATABASE_URL` is set. Use the **pooled** connection string. Conversation state lives there, because each request can run on a different instance (ADR-007). Without it the API refuses to start on Vercel.
+3. Add your provider keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`) and `TAVILY_API_KEY` as Environment Variables.
+4. `vercel.json` sets `maxDuration: 300` for the research function. Check that your Vercel plan allows it.
+
+The endpoint has no authentication. Anyone with the URL can spend your provider and Tavily quota, so add Vercel's WAF rate limiting or Deployment Protection before sharing the link.
+
+### Option B — Streamlit Web UI (local)
 
 ```bash
 .venv/bin/streamlit run streamlit_app.py
@@ -173,7 +204,7 @@ Open the URL printed in the terminal (default `http://localhost:8501`). The UI p
 - **Final report block** — rendered markdown report with a summary metrics row (attempts, confidence, validation, source count).
 - **New Session button** — resets thread ID and all pipeline state with one click.
 
-### Option B — Terminal CLI
+### Option C — Terminal CLI
 
 ```bash
 .venv/bin/python main.py
@@ -196,8 +227,11 @@ Input your choice or hit **Enter** to default to the local model. Type `exit` or
 
 Ensure system performance and integration safety by running the test suite:
 ```bash
-# Run all 65 automated tests offline (zero api credits consumed)
+# Run the Python test suite offline (zero API credits consumed)
 .venv/bin/python -m pytest tests/ -v
+
+# Frontend unit tests
+npm test
 ```
 
 ---
@@ -213,4 +247,6 @@ Key engineering patterns and architectural choices are recorded in `.claude/comm
 *   **ADR-004:** Synthesis fallback dynamically synthesizes reports from `research_data` when offline.
 *   **ADR-005:** Thread isolation generated as a unique `uuid4()` session to eliminate state bleed.
 *   **ADR-006:** Context payloads are injected as `HumanMessage` instead of `SystemMessage` in the synthesis prompt to optimize modern chat alignments.
+*   **ADR-007:** Durable Postgres checkpointer (`DATABASE_URL`) for serverless deployment; in-memory state is refused on Vercel.
+*   **ADR-008:** Untrusted text is escaped before it is placed inside prompt delimiters.
 

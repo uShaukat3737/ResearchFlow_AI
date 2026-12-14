@@ -14,8 +14,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 # Run the app (interactive CLI)
 .venv/bin/python main.py
 
-# Install dependencies into venv (requirements-dev.txt = runtime requirements.txt + pytest, streamlit)
+# Install dependencies into venv (requirements-dev.txt = runtime requirements.txt + pytest, streamlit, httpx, uvicorn)
 .venv/bin/pip install -r requirements-dev.txt
+
+# Web app: API + Vite dev server (proxies /api to :8000)
+.venv/bin/uvicorn api.index:app --reload --port 8000
+npm install && npm run dev
+
+# Frontend checks
+npm test && npm run typecheck && npm run build
 ```
 
 > The IDE uses system Python — always prefix test and run commands with `.venv/bin/python -m` to pick up installed packages. IDE "Cannot find module" errors for `langchain_core`, `langchain_google_genai`, `google.genai` etc. are false positives.
