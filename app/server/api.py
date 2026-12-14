@@ -52,11 +52,17 @@ MAX_CONCURRENT_RUNS = 4
 SSE_HEARTBEAT_SECONDS = 15.0
 SSE_HEARTBEAT = ": keep-alive\n\n"
 SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+# No new node starts after this many seconds. A node already running is bounded by its own
+# timeouts (llm_router.*_TIMEOUT_SECONDS, tavily_search.TAVILY_TIMEOUT_SECONDS): the slowest,
+# research, makes three LLM calls of up to 2 x 20s plus a 15s search, about 135s. So a run
+# ends within about 150 + 135 = 285s, under vercel.json's maxDuration of 300.
+RUN_DEADLINE_SECONDS = 150.0
 PIPELINE_FAILURE_MESSAGE = "The research pipeline failed unexpectedly. Please try again."
 STORAGE_UNAVAILABLE_MESSAGE = "Conversation storage is temporarily unavailable. Please try again shortly."
 PROVIDER_NOT_CONFIGURED_MESSAGE = "The requested provider is not configured."
 THREAD_BUSY_MESSAGE = "A research run is already in progress for this session."
 AT_CAPACITY_MESSAGE = "The research service is busy. Please try again in a moment."
+RUN_TIMEOUT_MESSAGE = "The research took too long and was stopped. Try a narrower question or try again."
 
 
 class ProviderOption(BaseModel):
@@ -134,6 +140,10 @@ def _run_research(
                 # Leaving the loop closes the stream generator, so no further node starts.
                 if cancelled.is_set():
                     logger.info("Research run cancelled: client disconnected")
+                    return
+                if time.monotonic() - started > RUN_DEADLINE_SECONDS:
+                    logger.warning("Research run stopped: exceeded its %ss deadline", RUN_DEADLINE_SECONDS)
+                    emit(format_sse(EVENT_ERROR, {"message": RUN_TIMEOUT_MESSAGE}))
                     return
             active_provider = get_active_provider()[0]
         elapsed_ms = int((time.monotonic() - started) * 1000)
