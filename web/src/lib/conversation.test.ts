@@ -50,12 +50,13 @@ describe("conversationReducer", () => {
       synthesis_agent: "pending",
     });
 
-    const done = [
+    const remaining: ConversationAction[] = [
       { type: "event", turnId: "a", event: { type: "stage", node: "research_agent", details: { confidence_score: 8 } } },
       { type: "event", turnId: "a", event: { type: "stage_started", node: "synthesis_agent" } },
       { type: "event", turnId: "a", event: { type: "stage", node: "synthesis_agent", details: {} } },
       { type: "event", turnId: "a", event: { type: "result", result: report } },
-    ].reduce(conversationReducer, midway);
+    ];
+    const done = remaining.reduce(conversationReducer, midway);
     expect(isRunning(done)).toBe(false);
     expect(done.turns[0].result).toEqual(report);
     expect(stageStatuses(done.turns[0]).validator_agent).toBe("skipped");
