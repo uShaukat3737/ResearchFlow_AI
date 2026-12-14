@@ -40,7 +40,7 @@ export function Composer({ value, onChange, onSubmit, clarifying, busy, disabled
         <label htmlFor="research-query" className={`font-label text-label-sm uppercase ${clarifying ? "text-tertiary" : "text-on-surface-variant"}`}>
           {clarifying ? "Your clarification" : "Research Query"}
         </label>
-        <span className="font-label text-label-sm text-on-surface-variant">
+        <span className={`font-label text-label-sm text-on-surface-variant ${value.length >= COUNTER_THRESHOLD ? "" : "hidden sm:inline"}`}>
           {value.length >= COUNTER_THRESHOLD ? `${value.length}/${MAX_QUERY_CHARS}` : "ENTER TO RUN · SHIFT+ENTER NEW LINE"}
         </span>
       </div>
