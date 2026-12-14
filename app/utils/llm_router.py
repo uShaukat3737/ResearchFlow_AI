@@ -1,7 +1,9 @@
 import os
 import sys
 import logging
-from typing import Optional, Tuple
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Iterator, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -12,14 +14,29 @@ PROVIDER_GOOGLE = "google"
 PROVIDER_OLLAMA = "ollama"
 PROVIDER_GROQ = "groq"
 
+# Per-request provider choice. A context variable, unlike os.environ["LLM_PROVIDER"],
+# cannot leak between requests that run concurrently in one server process.
+_provider_override: ContextVar[Optional[str]] = ContextVar("llm_provider_override", default=None)
+
+
+@contextmanager
+def provider_override(provider: Optional[str]) -> Iterator[None]:
+    """Prefer `provider` over LLM_PROVIDER for LLM calls made in the current context."""
+    token = _provider_override.set(provider)
+    try:
+        yield
+    finally:
+        _provider_override.reset(token)
+
+
 def get_active_provider() -> Tuple[Optional[str], Optional[str]]:
     """
     Detects the active LLM provider based on environment variables and active keys.
     Returns:
         (provider_name, api_key_value)
     """
-    # 1. Respect explicit provider overrides
-    override = os.getenv("LLM_PROVIDER", "").strip().lower()
+    # 1. Respect explicit provider overrides: per-request context first, then LLM_PROVIDER
+    override = (_provider_override.get() or os.getenv("LLM_PROVIDER", "")).strip().lower()
     
     # 2. Check for OpenAI credentials
     openai_key = os.getenv("OPENAI_API_KEY", "")
