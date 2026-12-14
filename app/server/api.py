@@ -52,6 +52,7 @@ SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 PIPELINE_FAILURE_MESSAGE = "The research pipeline failed unexpectedly. Please try again."
 STORAGE_UNAVAILABLE_MESSAGE = "Conversation storage is temporarily unavailable. Please try again shortly."
 PROVIDER_NOT_CONFIGURED_MESSAGE = "The requested provider is not configured."
+THREAD_BUSY_MESSAGE = "A research run is already in progress for this session."
 
 
 class ProviderOption(BaseModel):
@@ -121,7 +122,12 @@ def _run_research(graph: Any, thread_id: str, query: str, provider: Optional[str
         emit(format_sse(EVENT_ERROR, {"message": PIPELINE_FAILURE_MESSAGE}))
 
 
-async def _research_events(graph: Any, request: ResearchRequest) -> AsyncIterator[str]:
+def _start_research(graph: Any, request: ResearchRequest, on_finish: Callable[[], None]) -> AsyncIterator[str]:
+    """Starts the run now and returns the stream of its SSE chunks.
+
+    Starting here, not when the response body is first read, guarantees `on_finish` runs
+    even if the client disconnects before streaming begins.
+    """
     loop = asyncio.get_running_loop()
     chunks: "asyncio.Queue[Optional[str]]" = asyncio.Queue()
 
@@ -135,11 +141,16 @@ async def _research_events(graph: Any, request: ResearchRequest) -> AsyncIterato
         try:
             _run_research(graph, str(request.thread_id), request.query, request.provider, emit)
         finally:
+            on_finish()
             emit(None)
 
     # A dedicated thread (not the request's threadpool) keeps the provider override
     # in one context for the whole synchronous graph run.
     threading.Thread(target=worker, name="research-pipeline", daemon=True).start()
+    return _drain(chunks)
+
+
+async def _drain(chunks: "asyncio.Queue[Optional[str]]") -> AsyncIterator[str]:
     while True:
         try:
             chunk = await asyncio.wait_for(chunks.get(), timeout=SSE_HEARTBEAT_SECONDS)
@@ -157,6 +168,15 @@ def create_api(graph_factory: Callable[[], Any] = create_research_graph) -> Fast
     # One compiled graph per process: its checkpointer holds conversation state (ADR-007).
     graph_lock = threading.Lock()
     graph_holder: dict = {}
+
+    # Threads with a run in flight. Overlapping runs on one thread would fork its checkpoints;
+    # this guard is per process (see ADR-007 for the cross-instance trade-off).
+    active_threads: set = set()
+    active_threads_lock = threading.Lock()
+
+    def release_thread(thread_id: str) -> None:
+        with active_threads_lock:
+            active_threads.discard(thread_id)
 
     def get_graph() -> Any:
         with graph_lock:
@@ -182,12 +202,23 @@ def create_api(graph_factory: Callable[[], Any] = create_research_graph) -> Fast
     async def research(request: ResearchRequest) -> StreamingResponse:
         if request.provider is not None and request.provider not in get_configured_providers():
             raise HTTPException(status_code=400, detail=PROVIDER_NOT_CONFIGURED_MESSAGE)
+        thread_id = str(request.thread_id)
+        with active_threads_lock:
+            if thread_id in active_threads:
+                raise HTTPException(status_code=409, detail=THREAD_BUSY_MESSAGE)
+            active_threads.add(thread_id)
         try:
             graph = await run_in_threadpool(get_graph)
         except CheckpointerUnavailableError as exc:
+            release_thread(thread_id)
             # Specifics go to the server log only; nothing is cached, so the next request retries.
             logger.error("Research unavailable: %s", exc)
             raise HTTPException(status_code=503, detail=STORAGE_UNAVAILABLE_MESSAGE) from None
-        return StreamingResponse(_research_events(graph, request), media_type="text/event-stream", headers=SSE_HEADERS)
+        except BaseException:
+            release_thread(thread_id)
+            raise
+        # The worker releases the thread when the run ends, even if the client disconnected.
+        events = _start_research(graph, request, on_finish=lambda: release_thread(thread_id))
+        return StreamingResponse(events, media_type="text/event-stream", headers=SSE_HEADERS)
 
     return api
