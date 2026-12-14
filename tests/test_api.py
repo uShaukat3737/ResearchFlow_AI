@@ -166,7 +166,7 @@ def test_research_rejects_invalid_requests(client, payload, status):
     assert response.headers["content-type"].startswith("application/json")
 
 
-def test_research_returns_503_while_checkpoint_database_is_unavailable_and_retries(client):
+def test_research_returns_503_while_checkpoint_database_is_unavailable_and_retries():
     from app.memory.checkpoint import CheckpointerUnavailableError
 
     attempts = []

@@ -12,6 +12,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from app.graph.builder import create_research_graph
+from app.memory.checkpoint import CheckpointerUnavailableError
 from app.server.events import (
     EVENT_ERROR,
     EVENT_RESULT,
@@ -164,7 +165,12 @@ def create_api(graph_factory: Callable[[], Any] = create_research_graph) -> Fast
     async def research(request: ResearchRequest) -> StreamingResponse:
         if request.provider is not None and request.provider not in get_configured_providers():
             raise HTTPException(status_code=400, detail=f"Provider '{request.provider}' is not configured.")
-        graph = await run_in_threadpool(get_graph)
+        try:
+            graph = await run_in_threadpool(get_graph)
+        except CheckpointerUnavailableError as exc:
+            # The message names the failure class only, never DATABASE_URL contents (ADR-007).
+            # Nothing is cached, so the next request retries the connection.
+            raise HTTPException(status_code=503, detail=str(exc)) from None
         return StreamingResponse(_research_events(graph, request), media_type="text/event-stream", headers=SSE_HEADERS)
 
     return api
