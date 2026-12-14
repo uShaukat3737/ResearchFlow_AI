@@ -89,3 +89,12 @@ def test_get_checkpointer_raises_without_leaking_credentials_when_database_unrea
     assert "s3cr3t-pw" not in str(exc_info.value)
     assert "db.example.com" not in str(exc_info.value)
     assert _UnreachablePool.instances[0].closed, "pool must be closed so its background workers stop retrying"
+
+
+def test_get_checkpointer_refuses_memory_saver_on_vercel_without_database_url(monkeypatch):
+    """On Vercel a missing DATABASE_URL must fail loudly: MemorySaver loses state across instances."""
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("DATABASE_URL", "placeholder")
+
+    with pytest.raises(checkpoint.CheckpointerUnavailableError, match="DATABASE_URL"):
+        checkpoint.get_checkpointer()
