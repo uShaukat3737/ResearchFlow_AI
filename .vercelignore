@@ -11,6 +11,8 @@ app/screenshots/
 plan.md
 test_condensation.py
 requirements-dev.txt
+# Design source exported from Stitch; the deployed UI is built from web/
+stitch_retro_grid_chat_interface/
 # Local entry points that are not part of the web deployment
 main.py
 streamlit_app.py
