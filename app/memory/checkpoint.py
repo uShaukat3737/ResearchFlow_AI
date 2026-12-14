@@ -1,12 +1,11 @@
 import logging
 import os
-from typing import Optional, Union
+from typing import TYPE_CHECKING, Optional, Union
 
-import psycopg
 from langgraph.checkpoint.memory import MemorySaver
-from langgraph.checkpoint.postgres import PostgresSaver
-from psycopg.rows import dict_row
-from psycopg_pool import ConnectionPool
+
+if TYPE_CHECKING:
+    from langgraph.checkpoint.postgres import PostgresSaver
 
 DATABASE_URL_ENV = "DATABASE_URL"
 # Set by Vercel in every build and function environment.
@@ -18,16 +17,16 @@ POOL_MIN_SIZE = 1
 POOL_MAX_SIZE = 2
 POOL_CONNECT_TIMEOUT_SECONDS = 10.0
 
-# Required by PostgresSaver (autocommit, dict_row). prepare_threshold=None disables
-# server-side prepared statements, which transaction-mode poolers (PgBouncer, as used
-# by Neon/Supabase pooled URLs) do not support.
-POSTGRES_CONNECTION_KWARGS = {"autocommit": True, "prepare_threshold": None, "row_factory": dict_row}
+# Required by PostgresSaver (autocommit, plus row_factory=dict_row added at pool creation).
+# prepare_threshold=None disables server-side prepared statements, which transaction-mode
+# poolers (PgBouncer, as used by Neon/Supabase pooled URLs) do not support.
+POSTGRES_CONNECTION_KWARGS = {"autocommit": True, "prepare_threshold": None}
 
 logger = logging.getLogger(__name__)
 
 
 class CheckpointerUnavailableError(RuntimeError):
-    """DATABASE_URL is configured but the checkpoint database cannot be used."""
+    """Durable checkpointing is required but the checkpoint database cannot be used."""
 
 
 def _get_database_url() -> Optional[str]:
@@ -38,12 +37,18 @@ def _get_database_url() -> Optional[str]:
     return db_url
 
 
-def _create_postgres_checkpointer(db_url: str) -> PostgresSaver:
+def _create_postgres_checkpointer(db_url: str) -> "PostgresSaver":
+    # Imported lazily: offline runs and tests never load the Postgres driver (ADR-007).
+    import psycopg
+    from langgraph.checkpoint.postgres import PostgresSaver
+    from psycopg.rows import dict_row
+    from psycopg_pool import ConnectionPool
+
     pool = ConnectionPool(
         db_url,
         min_size=POOL_MIN_SIZE,
         max_size=POOL_MAX_SIZE,
-        kwargs=POSTGRES_CONNECTION_KWARGS,
+        kwargs={**POSTGRES_CONNECTION_KWARGS, "row_factory": dict_row},
         check=ConnectionPool.check_connection,
         open=True,
     )
@@ -66,7 +71,7 @@ def _create_postgres_checkpointer(db_url: str) -> PostgresSaver:
     return saver
 
 
-def get_checkpointer() -> Union[PostgresSaver, MemorySaver]:
+def get_checkpointer() -> Union["PostgresSaver", MemorySaver]:
     """
     Creates the checkpointer that persists conversation state across graph invocations (ADR-007).
 

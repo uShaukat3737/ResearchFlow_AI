@@ -1,5 +1,8 @@
 """Checkpointer selection tests (ADR-007)."""
 import pytest
+# Load the real Postgres saver before any test patches psycopg_pool.ConnectionPool:
+# its module subscripts ConnectionPool[...] at import time.
+import langgraph.checkpoint.postgres  # noqa: F401
 from langgraph.checkpoint.memory import MemorySaver
 from psycopg_pool import ConnectionPool
 
@@ -40,13 +43,18 @@ class _FakePostgresSaver:
         self.setup_called = True
 
 
+def _use_fake_postgres(monkeypatch, pool_cls, saver_cls):
+    """Patch the library classes that get_checkpointer imports lazily."""
+    monkeypatch.setattr("psycopg_pool.ConnectionPool", pool_cls)
+    monkeypatch.setattr("langgraph.checkpoint.postgres.PostgresSaver", saver_cls)
+
+
 def test_get_checkpointer_uses_pooled_postgres_saver_when_database_url_set(monkeypatch):
     from psycopg.rows import dict_row
 
     db_url = "postgresql://user:secret@db.example.com/research"
     monkeypatch.setenv("DATABASE_URL", db_url)
-    monkeypatch.setattr(checkpoint, "ConnectionPool", _FakePool)
-    monkeypatch.setattr(checkpoint, "PostgresSaver", _FakePostgresSaver)
+    _use_fake_postgres(monkeypatch, _FakePool, _FakePostgresSaver)
 
     saver = checkpoint.get_checkpointer()
 
@@ -80,8 +88,7 @@ def test_get_checkpointer_raises_without_leaking_credentials_when_database_unrea
     """Must fail loudly, never fall back to MemorySaver (ADR-007), and release the pool."""
     monkeypatch.setenv("DATABASE_URL", "postgresql://user:s3cr3t-pw@db.example.com/research")
     monkeypatch.setattr(_UnreachablePool, "instances", [])
-    monkeypatch.setattr(checkpoint, "ConnectionPool", _UnreachablePool)
-    monkeypatch.setattr(checkpoint, "PostgresSaver", _FakePostgresSaver)
+    _use_fake_postgres(monkeypatch, _UnreachablePool, _FakePostgresSaver)
 
     with pytest.raises(checkpoint.CheckpointerUnavailableError) as exc_info:
         checkpoint.get_checkpointer()
@@ -143,8 +150,7 @@ def test_pool_is_closed_when_checkpointer_setup_fails(monkeypatch, setup_error, 
 
     monkeypatch.setenv("DATABASE_URL", "postgresql://user:pw@db.example.com/research")
     monkeypatch.setattr(_ClosablePool, "instances", [])
-    monkeypatch.setattr(checkpoint, "ConnectionPool", _ClosablePool)
-    monkeypatch.setattr(checkpoint, "PostgresSaver", _FailingSaver)
+    _use_fake_postgres(monkeypatch, _ClosablePool, _FailingSaver)
 
     with pytest.raises(Exception) as exc_info:
         checkpoint.get_checkpointer()
