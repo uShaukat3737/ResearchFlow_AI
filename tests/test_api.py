@@ -309,3 +309,34 @@ def test_result_is_built_from_the_runs_own_updates():
     assert result["message"] == "OWN REPORT"
     assert result["confidence_score"] == 7
     assert [s["url"] for s in result["sources"]] == ["https://own.example.com"]
+
+
+class _ThreeNodeGraph(_RecordingGraph):
+    def __init__(self):
+        super().__init__()
+        self.nodes_run = []
+
+    def stream(self, inputs, config, stream_mode):
+        for node in ("clarity_agent", "research_agent", "synthesis_agent"):
+            self.nodes_run.append(node)
+            yield "updates", {node: {}}
+
+
+def test_cancelled_run_stops_before_the_next_node():
+    """A disconnected client must not keep spending LLM and search quota."""
+    import threading
+
+    from app.server.api import _run_research
+
+    graph = _ThreeNodeGraph()
+    cancelled = threading.Event()
+    emitted = []
+
+    def emit(chunk):
+        emitted.append(chunk)
+        cancelled.set()  # the client goes away right after the first event
+
+    _run_research(graph, "4f0c4e8e-0f0a-4c3e-9f7d-1f2b3c4d5e6f", "Apple", None, emit, cancelled)
+
+    assert graph.nodes_run == ["clarity_agent"]
+    assert not any("event: result" in chunk for chunk in emitted), "no result for an abandoned run"
