@@ -27,6 +27,11 @@ describe("createSseParser", () => {
     expect(messages).toEqual([{ event: "error", data: "line one\nline two" }]);
   });
 
+  it("keeps a CRLF pair together when a chunk boundary falls between \\r and \\n", () => {
+    const messages = collect(["event: stage\r", '\ndata: {"node":"x"}\r', "\n\r", "\n"]);
+    expect(messages).toEqual([{ event: "stage", data: '{"node":"x"}' }]);
+  });
+
   it("flushes a final event without a trailing blank line on end()", () => {
     expect(collect(["event: result\ndata: {}"])).toEqual([{ event: "result", data: "{}" }]);
   });
