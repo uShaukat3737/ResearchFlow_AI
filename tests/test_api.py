@@ -454,3 +454,16 @@ def test_closing_the_stream_before_reading_it_cancels_the_run():
 
     assert finished.wait(timeout=10), "the run must still release its thread and slot"
     assert graph.nodes_run == ["clarity_agent"], "no further node runs for a client that left"
+
+
+def test_untitled_source_keeps_a_visible_title():
+    from app.server.events import summarize_sources
+
+    sources = summarize_sources([
+        {"title": "", "url": "javascript:alert(1)", "content": "x"},
+        {"url": "https://untitled.example.com", "content": "y"},
+    ])
+
+    assert [s["url"] for s in sources] == ["", "https://untitled.example.com"]
+    assert sources[0]["title"] == "Untitled source", "an unsafe URL must not be echoed back as the title"
+    assert sources[1]["title"] == "https://untitled.example.com"
