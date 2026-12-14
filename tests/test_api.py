@@ -46,3 +46,43 @@ def test_sessions_endpoint_issues_distinct_uuid4_thread_ids(client):
     ids = [first.json()["thread_id"], second.json()["thread_id"]]
     assert all(uuid.UUID(i).version == 4 for i in ids)
     assert ids[0] != ids[1]
+
+
+def _read_events(response):
+    """Parse a text/event-stream body into (event, data) pairs."""
+    import json
+
+    events = []
+    for block in response.text.replace("\r\n", "\n").split("\n\n"):
+        fields = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line)
+        if "event" in fields:
+            events.append((fields["event"], json.loads(fields["data"])))
+    return events
+
+
+def _new_thread(client):
+    return client.post("/api/sessions").json()["thread_id"]
+
+
+def test_research_streams_stage_events_then_report(client):
+    response = client.post(
+        "/api/research",
+        json={"thread_id": _new_thread(client), "query": "Provide an earnings report on Microsoft"},
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events = _read_events(response)
+    stages = [data["node"] for name, data in events if name == "stage"]
+    assert stages == ["clarity_agent", "research_agent", "synthesis_agent"], "high confidence skips the validator"
+    research = next(data for name, data in events if name == "stage" and data["node"] == "research_agent")
+    assert research["details"]["confidence_score"] == 8
+    assert research["details"]["attempts"] == 1
+
+    name, result = events[-1]
+    assert name == "result"
+    assert result["kind"] == "report"
+    assert "Microsoft" in result["message"]
+    assert result["sources"] and all(s["url"].startswith("https://") for s in result["sources"])
+    assert result["provider"] is None, "no configured provider means offline mock data"
+    assert isinstance(result["elapsed_ms"], int)
