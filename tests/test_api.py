@@ -467,3 +467,28 @@ def test_untitled_source_keeps_a_visible_title():
     assert [s["url"] for s in sources] == ["", "https://untitled.example.com"]
     assert sources[0]["title"] == "Untitled source", "an unsafe URL must not be echoed back as the title"
     assert sources[1]["title"] == "https://untitled.example.com"
+
+
+class _SlowThreeNodeGraph(_ThreeNodeGraph):
+    def stream(self, inputs, config, stream_mode):
+        import time
+
+        for node in ("clarity_agent", "research_agent", "synthesis_agent"):
+            self.nodes_run.append(node)
+            time.sleep(0.05)
+            yield "updates", {node: {}}
+
+
+def test_run_past_its_deadline_stops_before_the_next_node_with_a_timeout_error(monkeypatch):
+    """The run must end inside the serverless function limit, with a message the user can act on."""
+    import app.server.api as api_module
+
+    monkeypatch.setattr(api_module, "RUN_DEADLINE_SECONDS", 0.01)
+    graph = _SlowThreeNodeGraph()
+    with TestClient(create_api(graph_factory=lambda: graph)) as test_client:
+        events = _read_events(test_client.post(
+            "/api/research", json={"thread_id": _new_thread(test_client), "query": "Apple"}
+        ))
+
+    assert graph.nodes_run == ["clarity_agent"]
+    assert events[-1] == ("error", {"message": api_module.RUN_TIMEOUT_MESSAGE})
