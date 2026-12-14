@@ -662,3 +662,27 @@ def test_run_that_finishes_its_last_node_past_the_deadline_still_returns_its_rep
     name, result = events[-1]
     assert name == "result"
     assert result["message"] == "FINISHED REPORT"
+
+
+def test_worst_case_run_fits_inside_the_vercel_function_limit():
+    """The deadline stops new nodes; the slowest node must still finish before Vercel kills the function.
+
+    Provider SDKs sleep for a server's Retry-After (up to 60s) before a retry, which no per-call
+    timeout bounds, so the budget only holds if hosted clients do not retry.
+    """
+    import json
+    from pathlib import Path
+
+    import app.server.api as api_module
+    from app.tools.tavily_search import TAVILY_TIMEOUT_SECONDS
+    from app.utils import llm_router
+
+    vercel = json.loads((Path(__file__).resolve().parents[1] / "vercel.json").read_text())
+    max_duration = vercel["functions"]["api/index.py"]["maxDuration"]
+    call = llm_router.LLM_REQUEST_TIMEOUT_SECONDS
+    # research: condensation + query formulation + evaluation, plus one search;
+    # synthesis: condensation + the report.
+    slowest_node = max(3 * call + TAVILY_TIMEOUT_SECONDS, call + llm_router.SYNTHESIS_REQUEST_TIMEOUT_SECONDS)
+
+    assert llm_router.LLM_MAX_RETRIES == 0, "SDK retries can sleep for Retry-After, outside any timeout"
+    assert api_module.RUN_DEADLINE_SECONDS + slowest_node < max_duration
