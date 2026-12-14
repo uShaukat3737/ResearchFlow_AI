@@ -11,6 +11,23 @@ Anyone with the deployment URL can run research and spend your LLM and Tavily qu
 - **Options:** Vercel WAF rate limiting or Deployment Protection, with no code change. Or an access token checked by the API.
 - **Where:** `app/server/api.py`
 
+## Planned work
+
+### Environment configuration (restructure planned)
+The project has no `.env` file and no committed template. Configuration is spread across environment variables documented only in the README and CLAUDE.md. Without keys, the app silently runs as an offline demo on mock data.
+- **Variables in use:**
+  - `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`
+  - `TAVILY_API_KEY`
+  - `LLM_PROVIDER`, `OLLAMA_MODEL`, `GROQ_MODEL`
+  - `DATABASE_URL`
+  - `VERCEL`, set by Vercel itself
+- **Loaded by:** `load_dotenv()` in `api/index.py`, `main.py`, `streamlit_app.py` and `test_condensation.py`. Each reads `os.getenv` directly, so there is no central settings module.
+- **Planned:** restructure so the project ships an env setup, for example:
+  - a committed `.env.example`
+  - one settings module that validates the variables
+  - matching Vercel Environment Variables
+  - `.env` itself stays gitignored.
+
 ## Deployment
 
 ### MEDIUM: concurrency guards are per instance
