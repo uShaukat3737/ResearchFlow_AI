@@ -340,3 +340,27 @@ def test_cancelled_run_stops_before_the_next_node():
 
     assert graph.nodes_run == ["clarity_agent"]
     assert not any("event: result" in chunk for chunk in emitted), "no result for an abandoned run"
+
+
+def test_run_after_a_cancelled_run_restarts_cleanly_on_the_same_thread():
+    """A cancelled run leaves a pending node in the checkpoint; the next input must start from clarity."""
+    import threading
+
+    from app.graph.builder import create_research_graph
+    from app.server.api import _run_research
+
+    graph = create_research_graph()
+    thread_id = "4f0c4e8e-0f0a-4c3e-9f7d-1f2b3c4d5e6f"
+    cancelled = threading.Event()
+
+    def cancel_after_clarity(chunk):
+        if chunk.startswith("event: stage\n") and '"clarity_agent"' in chunk:
+            cancelled.set()
+
+    _run_research(graph, thread_id, "Provide an earnings report on Microsoft", None, cancel_after_clarity, cancelled)
+    chunks = []
+    _run_research(graph, thread_id, "Provide an earnings report on Apple", None, chunks.append, threading.Event())
+
+    started = [c.split('"node": "')[1].split('"')[0] for c in chunks if c.startswith("event: stage_started")]
+    assert started == ["clarity_agent", "research_agent", "synthesis_agent"]
+    assert "Apple" in chunks[-1]
