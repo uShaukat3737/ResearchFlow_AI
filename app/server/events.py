@@ -25,6 +25,7 @@ STAGE_DETAIL_FIELDS = (
 SOURCE_SNIPPET_MAX_CHARS = 280
 # Source URLs come from web search results: only plain web links may reach the UI as hrefs.
 SAFE_URL_SCHEMES = ("http://", "https://")
+UNTITLED_SOURCE = "Untitled source"
 
 
 def format_sse(event: str, data: Dict[str, Any]) -> str:
@@ -48,7 +49,7 @@ def summarize_sources(research_data: List[Dict[str, Any]]) -> List[Dict[str, str
             url = ""
         content = str(item.get("content", ""))
         snippet = content[:SOURCE_SNIPPET_MAX_CHARS] + ("…" if len(content) > SOURCE_SNIPPET_MAX_CHARS else "")
-        sources.append({"title": str(item.get("title") or url), "url": url, "snippet": snippet})
+        sources.append({"title": str(item.get("title") or url or UNTITLED_SOURCE), "url": url, "snippet": snippet})
     return sources
 
 
