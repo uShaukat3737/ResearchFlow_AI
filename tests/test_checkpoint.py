@@ -169,3 +169,27 @@ def test_pool_is_closed_when_checkpointer_setup_fails(monkeypatch, setup_error, 
 
     assert type(exc_info.value).__name__ == expected
     assert _ClosablePool.instances[0].closed, "pool workers must stop on any creation failure"
+
+
+class _CountingPool(_FakePool):
+    created = 0
+
+    def __init__(self, conninfo, **options):
+        super().__init__(conninfo, **options)
+        _CountingPool.created += 1
+
+
+def test_postgres_checkpointer_is_reused_per_database_url(monkeypatch):
+    """Repeated graph builds (one per Streamlit session, or per request) must not leak pools."""
+    monkeypatch.setattr(_CountingPool, "created", 0)
+    _use_fake_postgres(monkeypatch, _CountingPool, _FakePostgresSaver)
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:pw@db.example.com/research")
+    first = checkpoint.get_checkpointer()
+    second = checkpoint.get_checkpointer()
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:pw@other.example.com/research")
+    third = checkpoint.get_checkpointer()
+
+    assert first is second
+    assert third is not first
+    assert _CountingPool.created == 2
