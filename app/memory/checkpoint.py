@@ -58,7 +58,7 @@ def _create_postgres_checkpointer(db_url: str) -> PostgresSaver:
         raise CheckpointerUnavailableError(
             f"Could not connect to the checkpoint database configured in {DATABASE_URL_ENV} "
             f"({type(exc).__name__}). Conversation state cannot be persisted."
-        ) from exc
+        ) from None
     return saver
 
 
