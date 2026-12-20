@@ -1,0 +1,1 @@
+make an expansion plan, we    will add the following ; input guard rails, semantic caching, implent rag ( with scheduleder updating it), then work on model gateway (timout,ratelimit,retyr circuit breaker) , output validation on the models response, observabilty (cost, tracking, latency, proper logging) , evals (testing)  

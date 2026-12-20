@@ -1,0 +1,494 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ResearchFlow AI — Chat</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'grid-line': '#FFFFFF',
+        'light-primary': '#18181B',
+        'light-on-primary': '#FAFAFA',
+        'light-primary-container': '#E4E4E7',
+        'light-on-primary-container': '#18181B',
+        'light-secondary': '#15803D',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#DCFCE7',
+        'light-on-secondary-container': '#14532D',
+        'light-tertiary': '#B45309',
+        'light-on-tertiary': '#FFFFFF',
+        'light-error': '#B91C1C',
+        'light-on-error': '#FFFFFF',
+        'light-background': '#FAFAFA',
+        'light-on-background': '#09090B',
+        'light-surface': '#FAFAFA',
+        'light-on-surface': '#09090B',
+        'light-surface-dim': '#E4E4E7',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F4F4F5',
+        'light-surface-container': '#E4E4E7',
+        'light-surface-container-high': '#D4D4D8',
+        'light-surface-container-highest': '#C4C4CC',
+        'light-on-surface-variant': '#52525B',
+        'light-outline': '#71717A',
+        'light-outline-variant': '#D4D4D8',
+        'dark-primary': '#FAFAFA',
+        'dark-on-primary': '#09090B',
+        'dark-primary-container': '#27272A',
+        'dark-on-primary-container': '#FAFAFA',
+        'dark-secondary': '#4ADE80',
+        'dark-on-secondary': '#052E16',
+        'dark-secondary-container': '#052E16',
+        'dark-on-secondary-container': '#86EFAC',
+        'dark-tertiary': '#FBBF24',
+        'dark-on-tertiary': '#451A03',
+        'dark-error': '#F87171',
+        'dark-on-error': '#450A0A',
+        'dark-background': '#09090B',
+        'dark-on-background': '#F4F4F5',
+        'dark-surface': '#09090B',
+        'dark-on-surface': '#F4F4F5',
+        'dark-surface-dim': '#050507',
+        'dark-surface-bright': '#18181B',
+        'dark-surface-container-lowest': '#050507',
+        'dark-surface-container-low': '#0F0F12',
+        'dark-surface-container': '#141418',
+        'dark-surface-container-high': '#1C1C22',
+        'dark-surface-container-highest': '#26262E',
+        'dark-on-surface-variant': '#A1A1AA',
+        'dark-outline': '#71717A',
+        'dark-outline-variant': '#27272A',
+      },
+      borderRadius: {
+        'none': '0px',
+        'sm': '2px',
+        'DEFAULT': '4px',
+        'md': '6px',
+        'lg': '8px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Space Grotesk"', 'sans-serif'],
+        'headline': ['"Space Grotesk"', 'sans-serif'],
+        'title': ['"Space Grotesk"', 'sans-serif'],
+        'body': ['"Geist"', 'sans-serif'],
+        'label': ['"Space Mono"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0.25px', fontWeight: '700' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.5px', fontWeight: '700' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.5px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600;700&amp;family=Space+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    .bg-pixel-grid {
+      background-image:
+        linear-gradient(to right, rgba(255, 255, 255, 0.06) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+    .pixel-shadow {
+      box-shadow: 2px 2px 0px rgba(255, 255, 255, 0.22);
+    }
+  </style>
+</head>
+<body class="bg-light-background dark:bg-dark-background text-light-on-background dark:text-dark-on-background antialiased">
+
+  <div class="min-h-[1024px] w-full grid grid-cols-1 lg:grid-cols-[280px_1fr]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Left Control Rail -->
+    <aside class="min-h-[1024px] bg-light-surface-container-low dark:bg-dark-surface-container-low border-b lg:border-b-0 lg:border-r border-light-outline-variant dark:border-dark-outline-variant p-gutter-lg flex flex-col justify-between gap-gutter-lg" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="flex flex-col gap-gutter-lg">
+
+        <!-- Brand Header -->
+        <header class="flex items-start gap-gutter-sm pb-gutter-md border-b border-light-outline-variant dark:border-dark-outline-variant">
+          <div class="w-8 h-8 shrink-0 rounded-sm border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-high dark:bg-dark-surface-container-high flex items-center justify-center" aria-hidden="true">
+            <!-- Crisp 8-bit pixel emblem -->
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect x="6" y="2" width="4" height="2" fill="currentColor"></rect>
+              <rect x="4" y="4" width="2" height="2" fill="currentColor"></rect>
+              <rect x="10" y="4" width="2" height="2" fill="currentColor"></rect>
+              <rect x="4" y="6" width="2" height="4" fill="currentColor"></rect>
+              <rect x="10" y="6" width="2" height="4" fill="currentColor"></rect>
+              <rect x="7" y="7" width="2" height="2" fill="#4ADE80"></rect>
+              <rect x="6" y="10" width="4" height="2" fill="currentColor"></rect>
+              <rect x="3" y="12" width="10" height="2" fill="currentColor"></rect>
+            </svg>
+          </div>
+          <div class="flex flex-col gap-gutter-xs min-w-0">
+            <span class="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-md">ResearchFlow AI</span>
+            <span class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Multi-Agent Business Intelligence</span>
+          </div>
+        </header>
+
+        <!-- LLM Provider -->
+        <section class="flex flex-col gap-gutter-sm" aria-labelledby="provider-heading">
+          <h2 id="provider-heading" class="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant uppercase" data-design-text-token="label-md">LLM Provider</h2>
+          <div class="flex flex-col gap-gutter-xs" role="radiogroup" aria-label="LLM Provider">
+            <button type="button" data-provider="ollama" onclick="selectProvider(&#39;ollama&#39;)" class="provider-option w-full text-left px-gutter-sm py-gutter-sm rounded-sm border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high transition-colors duration-state-change ease-state-change flex items-center gap-gutter-sm">
+              <span class="provider-dot w-2.5 h-2.5 shrink-0 border border-light-outline dark:border-dark-outline bg-transparent inline-block" aria-hidden="true"></span>
+              <span class="material-symbols-outlined text-[16px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0" aria-hidden="true">desktop_windows</span>
+              <span class="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface" data-design-text-token="body-sm">Local — Ollama (phi3:mini)</span>
+            </button>
+
+            <button type="button" data-provider="groq" onclick="selectProvider(&#39;groq&#39;)" class="provider-option w-full text-left px-gutter-sm py-gutter-sm rounded-sm border border-light-primary dark:border-dark-primary bg-light-surface-container-high dark:bg-dark-surface-container-high transition-colors duration-state-change ease-state-change flex items-center gap-gutter-sm">
+              <span class="provider-dot w-2.5 h-2.5 shrink-0 border border-light-secondary dark:border-dark-secondary bg-light-secondary dark:bg-dark-secondary inline-block" aria-hidden="true"></span>
+              <span class="material-symbols-outlined text-[16px] text-light-on-surface dark:text-dark-on-surface shrink-0" aria-hidden="true">cloud</span>
+              <span class="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface" data-design-text-token="body-sm">Cloud — Groq (llama-3.3-70b)</span>
+            </button>
+          </div>
+
+          <!-- COMPONENT: badge-success -->
+          <div class="pt-gutter-xs">
+            <span id="provider-status-badge" data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-sm border border-light-secondary dark:border-dark-secondary bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container">
+              <span class="w-1.5 h-1.5 bg-light-secondary dark:bg-dark-secondary inline-block" aria-hidden="true"></span>
+              <span id="provider-status-text" class="font-label text-label-sm" data-design-text-token="label-sm">Groq active</span>
+            </span>
+          </div>
+        </section>
+
+        <!-- Session -->
+        <section class="flex flex-col gap-gutter-sm pt-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant" aria-labelledby="session-heading">
+          <h2 id="session-heading" class="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant uppercase" data-design-text-token="label-md">Session</h2>
+          <div class="flex items-center justify-between gap-gutter-sm px-gutter-sm py-gutter-xs rounded-sm border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest">
+            <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">Thread</span>
+            <span id="thread-id" class="font-label text-label-sm text-light-on-surface dark:text-dark-on-surface tabular-nums" data-design-text-token="label-sm">6e8fc19f-01a</span>
+          </div>
+
+          <!-- COMPONENT: button-with-icon -->
+          <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" onclick="startNewSession()" class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-sm border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">refresh</span>
+            <span class="font-label text-label-md" data-design-text-token="label-md">New Session</span>
+          </button>
+        </section>
+
+        <!-- Pipeline Stages -->
+        <section class="flex flex-col gap-gutter-sm pt-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant" aria-labelledby="pipeline-heading">
+          <h2 id="pipeline-heading" class="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant uppercase" data-design-text-token="label-md">Pipeline Stages</h2>
+          <ol class="flex flex-col gap-gutter-sm">
+            <li class="flex items-start gap-gutter-sm">
+              <span class="mt-1 w-2 h-2 shrink-0 bg-light-secondary dark:bg-dark-secondary inline-block" aria-hidden="true"></span>
+              <div class="flex flex-col">
+                <span class="font-label text-label-sm text-light-on-surface dark:text-dark-on-surface" data-design-text-token="label-sm">01 · Clarity Agent</span>
+                <span class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Validates scope &amp; intent</span>
+              </div>
+            </li>
+            <li class="flex items-start gap-gutter-sm">
+              <span class="mt-1 w-2 h-2 shrink-0 bg-light-secondary dark:bg-dark-secondary inline-block" aria-hidden="true"></span>
+              <div class="flex flex-col">
+                <span class="font-label text-label-sm text-light-on-surface dark:text-dark-on-surface" data-design-text-token="label-sm">02 · Research Agent</span>
+                <span class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Web search + confidence scoring</span>
+              </div>
+            </li>
+            <li class="flex items-start gap-gutter-sm">
+              <span class="mt-1 w-2 h-2 shrink-0 bg-light-secondary dark:bg-dark-secondary inline-block" aria-hidden="true"></span>
+              <div class="flex flex-col">
+                <span class="font-label text-label-sm text-light-on-surface dark:text-dark-on-surface" data-design-text-token="label-sm">03 · Validator Agent</span>
+                <span class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Quality audit &amp; gap detection</span>
+              </div>
+            </li>
+            <li class="flex items-start gap-gutter-sm">
+              <span class="mt-1 w-2 h-2 shrink-0 bg-light-secondary dark:bg-dark-secondary inline-block" aria-hidden="true"></span>
+              <div class="flex flex-col">
+                <span class="font-label text-label-sm text-light-on-surface dark:text-dark-on-surface" data-design-text-token="label-sm">04 · Synthesis Agent</span>
+                <span class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Executive brief &amp; citations</span>
+              </div>
+            </li>
+          </ol>
+        </section>
+
+      </div>
+
+      <!-- Subtle Rail Footer -->
+      <footer class="pt-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between gap-gutter-sm">
+        <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">PIPELINE v2.4</span>
+        <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">4 AGENTS</span>
+      </footer>
+    </aside>
+
+    <!-- Main Chat Canvas with Subtle White 8-Bit Gridline Background -->
+    <main class="min-h-[1024px] bg-light-background dark:bg-dark-background bg-pixel-grid flex flex-col justify-between" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+      <!-- Top Context Strip -->
+      <header class="w-full border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest px-gutter-lg py-gutter-sm flex items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="label-md">RESEARCHFLOW AI</span>
+          <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hidden sm:inline" data-design-text-token="label-sm">·</span>
+          <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hidden sm:inline" data-design-text-token="label-sm">Clarity → Research → Validation → Synthesis</span>
+        </div>
+        <div class="flex items-center gap-gutter-sm">
+          <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">24px GRID</span>
+        </div>
+      </header>
+
+      <!-- Scrollable Chat Stream -->
+      <div id="chat-stream" class="flex-1 w-full max-w-3xl mx-auto px-gutter-lg py-gutter-xl flex flex-col gap-gutter-lg">
+
+        <!-- Empty State (shown when New Session is clicked) -->
+        <section id="empty-state" hidden class="flex-1 flex flex-col items-center justify-center text-center gap-gutter-md py-section">
+          <div class="w-12 h-12 rounded-sm border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container flex items-center justify-center pixel-shadow" aria-hidden="true">
+            <span class="material-symbols-outlined text-[24px] text-light-on-surface dark:text-dark-on-surface">biotech</span>
+          </div>
+          <div class="flex flex-col gap-gutter-xs max-w-md">
+            <h1 class="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface text-balance" data-design-text-token="headline-lg">Enter a research query below to launch the pipeline.</h1>
+            <p class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">Clarity → Research → Validation → Synthesis</p>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm w-full max-w-xl pt-gutter-sm">
+            <!-- COMPONENT: card-interactive-2 -->
+            <div role="button" tabindex="0" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" onclick="usePrompt(&#39;Analyse OpenAI\&#39;s latest revenue figures and competitive positioning against Anthropic.&#39;)" class="p-gutter-md rounded-sm border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low hover:bg-light-surface-container dark:hover:bg-dark-surface-container hover:border-light-primary dark:hover:border-dark-primary transition-colors duration-state-change ease-state-change cursor-pointer text-left flex flex-col gap-gutter-xs">
+              <header class="flex items-center justify-between gap-gutter-sm">
+                <h3 class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-md">Revenue &amp; Positioning</h3>
+                <span class="material-symbols-outlined text-[16px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">north_east</span>
+              </header>
+              <p class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Analyse OpenAI&#39;s latest revenue figures against Anthropic.</p>
+            </div>
+
+            <div role="button" tabindex="0" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" onclick="usePrompt(&#39;Compare enterprise AI adoption rates in financial services across Q1–Q3.&#39;)" class="p-gutter-md rounded-sm border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low hover:bg-light-surface-container dark:hover:bg-dark-surface-container hover:border-light-primary dark:hover:border-dark-primary transition-colors duration-state-change ease-state-change cursor-pointer text-left flex flex-col gap-gutter-xs">
+              <header class="flex items-center justify-between gap-gutter-sm">
+                <h3 class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-md">Enterprise Adoption</h3>
+                <span class="material-symbols-outlined text-[16px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">north_east</span>
+              </header>
+              <p class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Compare AI adoption rates in financial services across Q1–Q3.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Active Chat Thread -->
+        <div id="messages-list" class="flex flex-col gap-gutter-lg">
+
+          <!-- User Message -->
+          <article class="flex justify-end">
+            <div class="max-w-xl px-gutter-md py-gutter-md rounded-sm border border-light-outline dark:border-dark-outline bg-light-surface-container-high dark:bg-dark-surface-container-high pixel-shadow flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between gap-gutter-md">
+                <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">YOU</span>
+                <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">23:14</span>
+              </div>
+              <p class="font-body text-body-md text-light-on-surface dark:text-dark-on-surface text-pretty" data-design-text-token="body-md">
+                Analyse OpenAI&#39;s latest revenue figures and competitive positioning against Anthropic.
+              </p>
+            </div>
+          </article>
+
+          <!-- Assistant Multi-Agent Response -->
+          <!-- COMPONENT: card-elevated -->
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="outlined" class="w-full p-gutter-lg rounded-sm border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container flex flex-col gap-gutter-md">
+            <!-- Agent Header & Pipeline Trace -->
+            <header class="flex flex-wrap items-center justify-between gap-gutter-sm pb-gutter-sm border-b border-light-outline-variant dark:border-dark-outline-variant">
+              <div class="flex items-center gap-gutter-sm">
+                <span class="w-2 h-2 bg-light-secondary dark:bg-dark-secondary inline-block" aria-hidden="true"></span>
+                <span class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="label-md">RESEARCHFLOW SYNTHESIS</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-gutter-xs">
+                <span class="px-gutter-sm py-gutter-xs rounded-sm border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low font-label text-label-sm text-light-secondary dark:text-dark-secondary" data-design-text-token="label-sm">CLARITY ✓</span>
+                <span class="px-gutter-sm py-gutter-xs rounded-sm border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low font-label text-label-sm text-light-secondary dark:text-dark-secondary" data-design-text-token="label-sm">RESEARCH ✓</span>
+                <span class="px-gutter-sm py-gutter-xs rounded-sm border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low font-label text-label-sm text-light-secondary dark:text-dark-secondary" data-design-text-token="label-sm">VALIDATED ✓</span>
+              </div>
+            </header>
+
+            <!-- Synthesis Body -->
+            <div class="flex flex-col gap-gutter-md max-w-prose">
+              <p class="font-body text-body-md text-light-on-surface dark:text-dark-on-surface text-pretty" data-design-text-token="body-md">
+                OpenAI maintains a clear lead in total annualized recurring revenue driven by ChatGPT consumer and enterprise seats, while Anthropic has narrowed the gap in developer API spend and regulated enterprise deployments.
+              </p>
+
+              <!-- Compact 8-bit Bordered Comparison Table -->
+              <div class="w-full overflow-x-auto border border-light-outline-variant dark:border-dark-outline-variant rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest">
+                <table class="w-full text-left border-collapse">
+                  <thead>
+                    <tr class="border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low">
+                      <th class="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">METRIC</th>
+                      <th class="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">OPENAI</th>
+                      <th class="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">ANTHROPIC</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+                    <tr>
+                      <td class="px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Primary Revenue Driver</td>
+                      <td class="px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface dark:text-dark-on-surface" data-design-text-token="body-sm">ChatGPT Plus &amp; Enterprise</td>
+                      <td class="px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface dark:text-dark-on-surface" data-design-text-token="body-sm">Claude API &amp; Cloud Partners</td>
+                    </tr>
+                    <tr>
+                      <td class="px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Enterprise Edge</td>
+                      <td class="px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface dark:text-dark-on-surface" data-design-text-token="body-sm">Broad seat penetration</td>
+                      <td class="px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface dark:text-dark-on-surface" data-design-text-token="body-sm">Coding &amp; safety-critical workflows</td>
+                    </tr>
+                    <tr>
+                      <td class="px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Confidence Score</td>
+                      <td class="px-gutter-md py-gutter-sm font-label text-label-sm text-light-secondary dark:text-dark-secondary tabular-nums" data-design-text-token="label-sm">92% VERIFIED</td>
+                      <td class="px-gutter-md py-gutter-sm font-label text-label-sm text-light-secondary dark:text-dark-secondary tabular-nums" data-design-text-token="label-sm">89% VERIFIED</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Footer Metadata -->
+            <footer class="pt-gutter-sm border-t border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
+              <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">6 SOURCES · 4.2s · GROQ LLAMA-3.3-70B</span>
+              <button type="button" onclick="copyResponse(this)" class="px-gutter-sm py-gutter-xs rounded-sm border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-high dark:bg-dark-surface-container-high hover:border-light-primary dark:hover:border-dark-primary text-light-on-surface dark:text-dark-on-surface transition-colors duration-state-change ease-state-change inline-flex items-center gap-gutter-xs">
+                <span class="material-symbols-outlined text-[14px]" aria-hidden="true">content_copy</span>
+                <span class="font-label text-label-sm" data-design-text-token="label-sm">Copy Brief</span>
+              </button>
+            </footer>
+          </article>
+
+        </div>
+      </div>
+
+      <!-- Pinned Plain & Crisp Chat Composer -->
+      <div class="w-full max-w-3xl mx-auto px-gutter-lg pb-gutter-lg pt-gutter-sm">
+        <form onsubmit="handleSubmit(event)" class="p-gutter-md rounded-sm border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface-container pixel-shadow flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between gap-gutter-sm">
+            <label for="research-query" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant uppercase" data-design-text-token="label-sm">Research Query</label>
+            <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">ENTER TO RUN</span>
+          </div>
+
+          <textarea id="research-query" rows="2" placeholder="e.g. Analyse OpenAI&#39;s latest revenue figures and competitive positioning against Anthropic." class="w-full bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant rounded-sm px-gutter-md py-gutter-sm text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant font-body text-body-md focus:outline-none focus:border-light-primary dark:focus:border-dark-primary focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary resize-none"></textarea>
+
+          <div class="flex items-center justify-between gap-gutter-md">
+            <span class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Runs Clarity → Research → Validation → Synthesis</span>
+
+            <!-- COMPONENT: button-primary -->
+            <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="submit" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-sm border border-light-primary dark:border-dark-primary bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary hover:opacity-90 active:translate-y-px transition-opacity duration-state-change ease-state-change shrink-0">
+              <span class="font-label text-label-lg" data-design-text-token="label-lg">Run Research</span>
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_forward</span>
+            </button>
+          </div>
+        </form>
+      </div>
+
+    </main>
+  </div>
+
+  <script>
+    function selectProvider(provider) {
+      var options = document.querySelectorAll('.provider-option');
+      options.forEach(function (btn) {
+        var isSelected = btn.getAttribute('data-provider') === provider;
+        var dot = btn.querySelector('.provider-dot');
+        if (isSelected) {
+          btn.classList.remove('border-light-outline-variant', 'dark:border-dark-outline-variant', 'bg-light-surface-container', 'dark:bg-dark-surface-container');
+          btn.classList.add('border-light-primary', 'dark:border-dark-primary', 'bg-light-surface-container-high', 'dark:bg-dark-surface-container-high');
+          dot.classList.remove('border-light-outline', 'dark:border-dark-outline', 'bg-transparent');
+          dot.classList.add('border-light-secondary', 'dark:border-dark-secondary', 'bg-light-secondary', 'dark:bg-dark-secondary');
+        } else {
+          btn.classList.add('border-light-outline-variant', 'dark:border-dark-outline-variant', 'bg-light-surface-container', 'dark:bg-dark-surface-container');
+          btn.classList.remove('border-light-primary', 'dark:border-dark-primary', 'bg-light-surface-container-high', 'dark:bg-dark-surface-container-high');
+          dot.classList.add('border-light-outline', 'dark:border-dark-outline', 'bg-transparent');
+          dot.classList.remove('border-light-secondary', 'dark:border-dark-secondary', 'bg-light-secondary', 'dark:bg-dark-secondary');
+        }
+      });
+      var statusText = document.getElementById('provider-status-text');
+      if (statusText) {
+        statusText.textContent = provider === 'groq' ? 'Groq active' : 'Ollama active';
+      }
+    }
+
+    function startNewSession() {
+      var messages = document.getElementById('messages-list');
+      var emptyState = document.getElementById('empty-state');
+      var threadEl = document.getElementById('thread-id');
+      if (messages) messages.innerHTML = '';
+      if (emptyState) emptyState.removeAttribute('hidden');
+      if (threadEl) {
+        threadEl.textContent = Math.random().toString(16).slice(2, 10) + '-02b';
+      }
+    }
+
+    function usePrompt(text) {
+      var input = document.getElementById('research-query');
+      if (input) {
+        input.value = text;
+        input.focus();
+      }
+    }
+
+    function copyResponse(btn) {
+      var label = btn.querySelector('span[data-design-text-token]');
+      if (label) {
+        var original = label.textContent;
+        label.textContent = 'Copied';
+        setTimeout(function () { label.textContent = original; }, 1400);
+      }
+    }
+
+    function handleSubmit(e) {
+      e.preventDefault();
+      var input = document.getElementById('research-query');
+      var query = input ? input.value.trim() : '';
+      if (!query) return;
+
+      var emptyState = document.getElementById('empty-state');
+      var messages = document.getElementById('messages-list');
+      if (emptyState) emptyState.setAttribute('hidden', '');
+
+      var userMsg = document.createElement('article');
+      userMsg.className = 'flex justify-end';
+      userMsg.innerHTML =
+        '<div class="max-w-xl px-gutter-md py-gutter-md rounded-sm border border-light-outline dark:border-dark-outline bg-light-surface-container-high dark:bg-dark-surface-container-high pixel-shadow flex flex-col gap-gutter-xs">' +
+          '<div class="flex items-center justify-between gap-gutter-md">' +
+            '<span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="label-sm">YOU</span>' +
+            '<span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="label-sm">NOW</span>' +
+          '</div>' +
+          '<p class="font-body text-body-md text-light-on-surface dark:text-dark-on-surface text-pretty" data-design-text-token="body-md"></p>' +
+        '</div>';
+      userMsg.querySelector('p').textContent = query;
+      messages.appendChild(userMsg);
+      input.value = '';
+    }
+  </script>
+
+
+</body></html>
