@@ -1,33 +1,26 @@
 import importlib.util
-import os
 import sys
 import logging
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Iterator, List, Optional, Tuple
 
-logger = logging.getLogger(__name__)
+from app import settings
+# Provider names are defined with the variables that configure them; re-exported for callers.
+from app.settings import (  # noqa: F401
+    PROVIDER_ANTHROPIC,
+    PROVIDER_GOOGLE,
+    PROVIDER_GROQ,
+    PROVIDER_KEY_SETTINGS,
+    PROVIDER_OLLAMA,
+    PROVIDER_OPENAI,
+)
 
-# Registered providers
-PROVIDER_OPENAI = "openai"
-PROVIDER_ANTHROPIC = "anthropic"
-PROVIDER_GOOGLE = "google"
-PROVIDER_OLLAMA = "ollama"
-PROVIDER_GROQ = "groq"
+logger = logging.getLogger(__name__)
 
 # Per-request provider choice. A context variable, unlike os.environ["LLM_PROVIDER"],
 # cannot leak between requests that run concurrently in one server process.
 _provider_override: ContextVar[Optional[str]] = ContextVar("llm_provider_override", default=None)
-
-# Key-based providers in auto-detection priority order, with the env var holding each key.
-PROVIDER_KEY_ENV_VARS = (
-    (PROVIDER_OPENAI, "OPENAI_API_KEY"),
-    (PROVIDER_ANTHROPIC, "ANTHROPIC_API_KEY"),
-    (PROVIDER_GOOGLE, "GEMINI_API_KEY"),
-    (PROVIDER_GROQ, "GROQ_API_KEY"),
-)
-# Set by Vercel; a local Ollama server is never reachable from there.
-VERCEL_ENV = "VERCEL"
 
 # Per-request limits for hosted providers. A hung call fails over to the agent's fallback
 # instead of running into the serverless function limit; app/server/api.py budgets a whole
@@ -38,19 +31,18 @@ LLM_REQUEST_TIMEOUT_SECONDS = 20.0
 SYNTHESIS_REQUEST_TIMEOUT_SECONDS = 45.0
 LLM_MAX_RETRIES = 0
 
-
-def _is_real_key(value: str) -> bool:
-    """Empty values, `your_...` templates and `placeholder` count as absent (mock fallback)."""
-    return bool(value) and "your_" not in value and value != "placeholder"
+DEFAULT_OLLAMA_MODEL = "llama3.1"
+DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile"
 
 
 def _ollama_available() -> bool:
-    return not os.getenv(VERCEL_ENV) and importlib.util.find_spec("langchain_ollama") is not None
+    # A local Ollama server is never reachable from Vercel.
+    return not settings.is_vercel() and importlib.util.find_spec("langchain_ollama") is not None
 
 
 def get_configured_providers() -> List[str]:
     """Providers usable in this environment, in auto-detection priority order."""
-    providers = [name for name, env_var in PROVIDER_KEY_ENV_VARS if _is_real_key(os.getenv(env_var, ""))]
+    providers = [name for name, key_var in PROVIDER_KEY_SETTINGS if settings.get_setting(key_var)]
     if _ollama_available():
         providers.append(PROVIDER_OLLAMA)
     return providers
@@ -73,24 +65,21 @@ def get_active_provider() -> Tuple[Optional[str], Optional[str]]:
         (provider_name, api_key_value)
     """
     # 1. Respect explicit provider overrides: per-request context first, then LLM_PROVIDER
-    override = (_provider_override.get() or os.getenv("LLM_PROVIDER", "")).strip().lower()
-    
-    # 2. Check for OpenAI credentials
-    openai_key = os.getenv("OPENAI_API_KEY", "")
-    has_openai = _is_real_key(openai_key)
-    
-    # 3. Check for Anthropic credentials
-    anthropic_key = os.getenv("ANTHROPIC_API_KEY", "")
-    has_anthropic = _is_real_key(anthropic_key)
-    
-    # 4. Check for Google credentials
-    google_key = os.getenv("GEMINI_API_KEY", "")
-    has_google = _is_real_key(google_key)
-    
-    # 5. Check for Groq credentials
-    groq_key = os.getenv("GROQ_API_KEY", "")
-    has_groq = _is_real_key(groq_key)
-    
+    override = (_provider_override.get() or settings.get_setting(settings.LLM_PROVIDER) or "").lower()
+
+    # 2. Read provider credentials (absent, blank and template values count as missing)
+    openai_key = settings.get_setting(settings.OPENAI_API_KEY)
+    has_openai = openai_key is not None
+
+    anthropic_key = settings.get_setting(settings.ANTHROPIC_API_KEY)
+    has_anthropic = anthropic_key is not None
+
+    google_key = settings.get_setting(settings.GEMINI_API_KEY)
+    has_google = google_key is not None
+
+    groq_key = settings.get_setting(settings.GROQ_API_KEY)
+    has_groq = groq_key is not None
+
     # Resolve override if specified
     if override == PROVIDER_OLLAMA:
         return PROVIDER_OLLAMA, "local"
@@ -130,7 +119,7 @@ def get_llm(temperature: float = 0.0, is_synthesis: bool = False):
     if provider == PROVIDER_OLLAMA:
         try:
             from langchain_ollama import ChatOllama
-            model_name = os.getenv("OLLAMA_MODEL", "llama3.1").strip()
+            model_name = settings.get_setting(settings.OLLAMA_MODEL, DEFAULT_OLLAMA_MODEL)
             logger.info(f"LLM Router: Instantiating local ChatOllama model '{model_name}'")
             return ChatOllama(
                 model=model_name,
@@ -178,7 +167,7 @@ def get_llm(temperature: float = 0.0, is_synthesis: bool = False):
         
     elif provider == PROVIDER_GROQ:
         from langchain_openai import ChatOpenAI
-        model_name = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile").strip()
+        model_name = settings.get_setting(settings.GROQ_MODEL, DEFAULT_GROQ_MODEL)
 
 
         logger.info(f"LLM Router: Instantiating Groq model '{model_name}' via ChatOpenAI")

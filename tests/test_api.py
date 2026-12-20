@@ -727,3 +727,172 @@ def test_failed_send_ends_the_response_quietly_and_cancels_the_run(spec_version)
 
     assert stream._cancelled.is_set()
     assert graph.done.wait(timeout=10)
+
+
+def _limited_api(per_client=1, per_day=0, graph_factory=None):
+    from app.server.rate_limit import DAY_SECONDS, HOUR_SECONDS, MemoryRateLimitStore, RateLimiter, RateLimitRule
+
+    def limiter_factory():
+        return RateLimiter(MemoryRateLimitStore(), RateLimitRule(per_client, HOUR_SECONDS), RateLimitRule(per_day, DAY_SECONDS))
+
+    return create_api(graph_factory=graph_factory or (lambda: _RecordingGraph()), rate_limiter_factory=limiter_factory)
+
+
+def _research(test_client):
+    return test_client.post("/api/research", json={"thread_id": _new_thread(test_client), "query": "Apple"})
+
+
+def test_research_over_the_client_limit_is_rejected_with_429_and_retry_after():
+    api = _limited_api(per_client=1)
+    with TestClient(api, client=("203.0.113.7", 50000)) as first_client, \
+            TestClient(api, client=("198.51.100.4", 50000)) as other_client:
+        allowed = _research(first_client)
+        limited = _research(first_client)
+        other = _research(other_client)
+
+    assert allowed.status_code == 200
+    assert limited.status_code == 429
+    assert 0 < int(limited.headers["Retry-After"]) <= 3600
+    assert "too many" in limited.json()["detail"].lower()
+    assert other.status_code == 200, "other clients keep their own allowance"
+
+
+def test_research_over_the_global_limit_is_rejected_with_429():
+    api = _limited_api(per_client=0, per_day=1)
+    with TestClient(api, client=("203.0.113.7", 50000)) as first_client, \
+            TestClient(api, client=("198.51.100.4", 50000)) as other_client:
+        assert _research(first_client).status_code == 200
+        limited = _research(other_client)
+
+    assert limited.status_code == 429
+    assert "today" in limited.json()["detail"].lower()
+
+
+def test_rate_limit_is_read_from_the_environment_by_default(monkeypatch):
+    monkeypatch.setenv("RESEARCH_LIMIT_PER_CLIENT_PER_HOUR", "1")
+    with TestClient(create_api(graph_factory=lambda: _RecordingGraph())) as test_client:
+        assert _research(test_client).status_code == 200
+        assert _research(test_client).status_code == 429
+
+
+def test_forwarded_ip_headers_are_ignored_outside_vercel():
+    """Locally there is no trusted proxy: a client could otherwise pick a fresh address per request."""
+    with TestClient(_limited_api(per_client=1)) as test_client:
+        first = test_client.post("/api/research", headers={"X-Forwarded-For": "1.1.1.1"},
+                                 json={"thread_id": _new_thread(test_client), "query": "Apple"})
+        second = test_client.post("/api/research", headers={"X-Forwarded-For": "2.2.2.2"},
+                                  json={"thread_id": _new_thread(test_client), "query": "Apple"})
+
+    assert first.status_code == 200
+    assert second.status_code == 429
+
+
+@pytest.mark.parametrize("headers, expected", [
+    ({"x-vercel-forwarded-for": "203.0.113.7", "x-forwarded-for": "198.51.100.1"}, "203.0.113.7"),
+    ({"x-vercel-forwarded-for": "unknown", "x-real-ip": "203.0.113.5"}, "203.0.113.5"),
+    ({"x-forwarded-for": " , 203.0.113.6"}, "10.1.2.3"),
+    ({"x-real-ip": "203.0.113.8"}, "203.0.113.8"),
+    ({"x-forwarded-for": "203.0.113.9, 10.0.0.1"}, "203.0.113.9"),
+    ({}, "10.1.2.3"),
+])
+def test_client_address_on_vercel_uses_the_platform_headers(monkeypatch, headers, expected):
+    from starlette.requests import Request
+
+    from app.server.api import client_address
+
+    monkeypatch.setenv("VERCEL", "1")
+    scope = {
+        "type": "http", "client": ("10.1.2.3", 1234),
+        "headers": [(k.encode("latin-1"), v.encode("latin-1")) for k, v in headers.items()],
+    }
+
+    assert client_address(Request(scope)) == expected
+
+
+def test_requests_that_never_start_do_not_spend_the_rate_limit():
+    from app.memory.checkpoint import CheckpointerUnavailableError
+
+    attempts = []
+
+    def flaky_factory():
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise CheckpointerUnavailableError("Could not connect to the checkpoint database (PoolTimeout).")
+        return _RecordingGraph()
+
+    with TestClient(_limited_api(per_client=1, graph_factory=flaky_factory)) as test_client:
+        thread_id = _new_thread(test_client)
+        down = test_client.post("/api/research", json={"thread_id": thread_id, "query": "Apple"})
+        up = test_client.post("/api/research", json={"thread_id": thread_id, "query": "Apple"})
+
+    assert down.status_code == 503
+    assert up.status_code == 200, "the failed request must not count against the client's allowance"
+
+
+def test_rate_limiter_outage_fails_closed_with_503_and_releases_the_slot(monkeypatch):
+    import app.server.api as api_module
+    from app.server.rate_limit import RateLimitUnavailableError
+
+    monkeypatch.setattr(api_module, "MAX_CONCURRENT_RUNS", 1)
+
+    class _DownLimiter:
+        calls = 0
+
+        def check(self, client_id):
+            _DownLimiter.calls += 1
+            if _DownLimiter.calls == 1:
+                raise RateLimitUnavailableError("Rate limit storage unavailable (OperationalError).")
+            from app.server.rate_limit import RateLimitDecision
+            return RateLimitDecision(allowed=True)
+
+    api = create_api(graph_factory=lambda: _RecordingGraph(), rate_limiter_factory=_DownLimiter)
+    with TestClient(api) as test_client:
+        down = _research(test_client)
+        up = _research(test_client)
+
+    assert down.status_code == 503
+    assert "OperationalError" not in down.json()["detail"]
+    assert up.status_code == 200, "the failed check must release the run's capacity slot"
+
+
+def test_run_deadline_counts_from_request_arrival_not_from_the_run_start(monkeypatch):
+    """Graph build and rate limit checks run before the pipeline; they must spend the same budget."""
+    import time
+
+    import app.server.api as api_module
+    from app.server.rate_limit import RateLimitDecision
+
+    monkeypatch.setattr(api_module, "RUN_DEADLINE_SECONDS", 0.2)
+
+    class _SlowLimiter:
+        def check(self, client_id):
+            time.sleep(0.3)
+            return RateLimitDecision(allowed=True)
+
+    api = create_api(graph_factory=lambda: _RecordingGraph(), rate_limiter_factory=_SlowLimiter)
+    with TestClient(api) as test_client:
+        events = _read_events(_research(test_client))
+
+    assert [name for name, _ in events] == ["error"], "no node may start once the deadline has passed"
+    assert events[0][1]["message"] == api_module.RUN_TIMEOUT_MESSAGE
+
+
+def test_rejected_requests_do_not_spend_the_rate_limit():
+    """409 (busy thread) and 400 (unconfigured provider) are refused before the limiter counts."""
+    import threading
+
+    graph = _BlockingGraph()
+    with TestClient(_limited_api(per_client=2, graph_factory=lambda: graph)) as test_client:
+        body = {"thread_id": _new_thread(test_client), "query": "Apple"}
+        runner = threading.Thread(target=lambda: test_client.post("/api/research", json=body))
+        runner.start()
+        assert graph.started.wait(timeout=10)
+
+        busy = test_client.post("/api/research", json=body)
+        bad_provider = test_client.post("/api/research", json={**body, "provider": "anthropic"})
+        graph.release.set()
+        runner.join(timeout=10)
+        second = _research(test_client)
+
+    assert (busy.status_code, bad_provider.status_code) == (409, 400)
+    assert second.status_code == 200, "only the two runs that started count against the limit of 2"

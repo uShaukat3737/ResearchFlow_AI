@@ -1,5 +1,7 @@
 .env
 .env.*
+# The committed configuration template (no secrets)
+!.env.example
 __pycache__/
 *.pyc
 *.pyo

@@ -135,23 +135,20 @@ If you would like to run 100% locally on your computer:
 3. Keep the Ollama background service running.
 
 ### 4. Create Your `.env` File
-Create a `.env` file in your root directory to configure credentials:
+Copy the committed template and fill in the keys you have:
+```bash
+cp .env.example .env
+```
+`.env.example` documents every variable: the provider keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`), `TAVILY_API_KEY`, the optional `LLM_PROVIDER`, `OLLAMA_MODEL` and `GROQ_MODEL` overrides, and `DATABASE_URL`. For a local Ollama setup, for example:
 ```ini
-# LangGraph Multi-Agent Research Assistant Configuration
 LLM_PROVIDER=ollama
 OLLAMA_MODEL=phi3:mini
-
-# Cloud Provider API Key (Extremely Fast & Flagship Model Execution)
-GROQ_API_KEY=gsk_your_groq_key_here
-
-# Tavily Web Search API Key (Used for live web crawling)
-TAVILY_API_KEY=tvly-your_tavily_key_here
-
-# Optional: Postgres for durable conversation state (needed on serverless hosts such as Vercel).
-# Leave unset to keep state in memory.
-# DATABASE_URL=postgresql://user:password@host/db
+GROQ_API_KEY=gsk_...
+TAVILY_API_KEY=tvly-...
 ```
-*Note: Any key left as a blank placeholder or set as `"placeholder"` automatically triggers graceful mock fallbacks so you can play with the graph fully offline!*
+`.env` is gitignored and never deployed. It is loaded from the project root by `app/settings.py`, whatever directory you start the app from, and variables already set in your shell take precedence.
+
+*Note: Any key left empty, as a `your_...` template or set to `"placeholder"` automatically triggers graceful mock fallbacks, so an unedited copy of the template runs the graph fully offline. The API logs a warning at startup for each missing or inconsistent setting.*
 
 ---
 
@@ -184,11 +181,18 @@ Frontend checks: `npm test` (Vitest), `npm run typecheck`, `npm run build`.
 #### Deploying to Vercel
 
 1. Import the repository in Vercel. `vercel.json` already configures the Vite build (`dist/`) and the Python function `api/index.py`, and routes `/api/*` to it.
-2. Add a Postgres database from the Vercel Marketplace (Neon or Supabase) and make sure `DATABASE_URL` is set. Use the **pooled** connection string. Conversation state lives there, because each request can run on a different instance (ADR-007). Without it the API refuses to start on Vercel.
-3. Add your provider keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`) and `TAVILY_API_KEY` as Environment Variables.
-4. `vercel.json` sets `maxDuration: 300` for the research function. Check that your Vercel plan allows it.
+2. Add a Postgres database from the Vercel Marketplace (Neon or Supabase) and make sure `DATABASE_URL` is set. Use the **pooled** connection string. Conversation state lives there, because each request can run on a different instance (ADR-007). Without it, research requests on Vercel fail with 503.
+3. Under **Project Settings → Environment Variables**, add the variables from `.env.example` that you use: at least one provider key and `TAVILY_API_KEY`. Do not set `LLM_PROVIDER=ollama`, since Ollama is local only. With the Vercel CLI you can also pull them back for local work: `vercel env pull .env`.
+4. Redeploy after changing variables, then check the function logs: the API logs one warning per missing or inconsistent setting at cold start (never the values).
+5. `vercel.json` sets `maxDuration: 300` for the research function. Check that your Vercel plan allows it. `.python-version` pins the function to Python 3.12.
 
-The endpoint has no authentication. Anyone with the URL can spend your provider and Tavily quota, so add Vercel's WAF rate limiting or Deployment Protection before sharing the link.
+Research runs are rate limited (ADR-010), with counters in the Postgres database so the limits hold across instances:
+- `RESEARCH_LIMIT_PER_CLIENT_PER_HOUR` (default 20) limits runs per client address.
+- `RESEARCH_LIMIT_PER_DAY` (default 500) caps runs across all clients, which bounds total provider and Tavily spend.
+- Over a limit, the API answers 429 with `Retry-After`. Set a limit to `0` to disable it.
+- Clients are told apart by IP address: on Vercel from its edge headers, elsewhere from the connecting socket. If you host it outside Vercel behind a reverse proxy, every client shares the proxy's address and one allowance.
+
+The endpoint still has no authentication, so anyone with the URL can use the daily budget. Add Vercel Deployment Protection if the app is not meant to be public.
 
 ### Option B — Streamlit Web UI (local)
 
@@ -255,4 +259,5 @@ Key engineering patterns and architectural choices are recorded in `.claude/comm
 *   **ADR-006:** Context payloads are injected as `HumanMessage` instead of `SystemMessage` in the synthesis prompt to optimize modern chat alignments.
 *   **ADR-007:** Durable Postgres checkpointer (`DATABASE_URL`) for serverless deployment; in-memory state is refused on Vercel.
 *   **ADR-008:** Untrusted text is escaped before it is placed inside prompt delimiters.
+*   **ADR-010:** Research runs are rate limited per client and globally, with counters shared through Postgres.
 

@@ -6,27 +6,10 @@ Severity follows the project's reviewer scale: HIGH, MEDIUM, LOW, INFO.
 
 ## Needs a decision
 
-### HIGH: `/api/research` has no authentication or rate limit
-Anyone with the deployment URL can run research and spend your LLM and Tavily quota. Thread ids are unguessable uuid4s, so one user cannot read another's conversation, but nothing limits who can start runs.
-- **Options:** Vercel WAF rate limiting or Deployment Protection, with no code change. Or an access token checked by the API.
+### MEDIUM: `/api/research` has no authentication
+Anyone with the deployment URL can run research. Spend is now bounded by rate limits (ADR-010): by default 20 runs per client per hour and 500 runs per day in total. One user can still use up the daily budget and lock others out until it resets. Thread ids are unguessable uuid4s, so one user cannot read another's conversation.
+- **Options:** Vercel Deployment Protection or WAF rules, with no code change. Or an access token checked by the API.
 - **Where:** `app/server/api.py`
-
-## Planned work
-
-### Environment configuration (restructure planned)
-The project has no `.env` file and no committed template. Configuration is spread across environment variables documented only in the README and CLAUDE.md. Without keys, the app silently runs as an offline demo on mock data.
-- **Variables in use:**
-  - `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`
-  - `TAVILY_API_KEY`
-  - `LLM_PROVIDER`, `OLLAMA_MODEL`, `GROQ_MODEL`
-  - `DATABASE_URL`
-  - `VERCEL`, set by Vercel itself
-- **Loaded by:** `load_dotenv()` in `api/index.py`, `main.py`, `streamlit_app.py` and `test_condensation.py`. Each reads `os.getenv` directly, so there is no central settings module.
-- **Planned:** restructure so the project ships an env setup, for example:
-  - a committed `.env.example`
-  - one settings module that validates the variables
-  - matching Vercel Environment Variables
-  - `.env` itself stays gitignored.
 
 ## Deployment
 
@@ -86,6 +69,6 @@ A `background=` task would never run. None is passed today. A non-`OSError` rais
 
 ## Not yet verified
 
-- A real Vercel deployment: the build, the `/api` rewrite, function bundle size on Linux, and whether your plan allows `maxDuration: 300`.
+- A real Vercel deployment: the project's Environment Variables (template: `.env.example`; misconfiguration is logged at cold start by `app/settings.py`), the build, the `/api` rewrite, function bundle size on Linux, and whether your plan allows `maxDuration: 300`.
 - Real provider and Tavily calls. Every end-to-end check so far ran on mock data.
 - Disconnect handling and the 275s worst-case budget on Vercel's runtime.

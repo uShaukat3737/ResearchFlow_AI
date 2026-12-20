@@ -1,19 +1,22 @@
 """HTTP API for the web UI. `api/index.py` exposes it as a Vercel Python function."""
 import asyncio
+import ipaddress
 import logging
+import math
 import threading
 import time
 import uuid
 from typing import Any, Callable, List, Optional
 
 import anyio
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from starlette.types import Receive, Scope, Send
 
 from app.graph.builder import create_research_graph
+from app import settings
 from app.memory.checkpoint import CheckpointerUnavailableError
 from app.server.events import (
     EVENT_ERROR,
@@ -23,6 +26,12 @@ from app.server.events import (
     build_result,
     format_sse,
     summarize_stage,
+)
+from app.server.rate_limit import (
+    SCOPE_GLOBAL,
+    RateLimiter,
+    RateLimitUnavailableError,
+    create_rate_limiter,
 )
 from app.utils.llm_router import (
     PROVIDER_ANTHROPIC,
@@ -53,7 +62,8 @@ MAX_CONCURRENT_RUNS = 4
 SSE_HEARTBEAT_SECONDS = 15.0
 SSE_HEARTBEAT = ": keep-alive\n\n"
 SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
-# No new node starts after this many seconds. A node already running is bounded by its own
+# No new node starts after this many seconds, counted from the request's arrival, so the graph
+# build and the rate limit check (ADR-010) spend the same budget. A node already running is bounded by its own
 # timeouts (llm_router.*_TIMEOUT_SECONDS, tavily_search.TAVILY_TIMEOUT_SECONDS, no retries):
 # the slowest, research, makes three LLM calls of up to 20s plus a 15s search, 75s. So a run
 # ends within about 200 + 75 = 275s, under vercel.json's maxDuration of 300
@@ -65,6 +75,12 @@ PROVIDER_NOT_CONFIGURED_MESSAGE = "The requested provider is not configured."
 THREAD_BUSY_MESSAGE = "A research run is already in progress for this session."
 AT_CAPACITY_MESSAGE = "The research service is busy. Please try again in a moment."
 RUN_TIMEOUT_MESSAGE = "The research took too long and was stopped. Try a narrower question or try again."
+CLIENT_RATE_LIMITED_MESSAGE = "Too many research requests from your connection. Please try again in {wait}."
+GLOBAL_RATE_LIMITED_MESSAGE = "The research service has reached its usage limit for today. Please try again in {wait}."
+# Client address headers set by Vercel's edge, most specific first (ADR-010). Only trusted on
+# Vercel: anywhere else no proxy overwrites them, so a client could choose its own address.
+VERCEL_CLIENT_IP_HEADERS = ("x-vercel-forwarded-for", "x-real-ip", "x-forwarded-for")
+UNKNOWN_CLIENT = "unknown"
 
 
 class ProviderOption(BaseModel):
@@ -104,6 +120,31 @@ class ResearchRequest(BaseModel):
         return value
 
 
+def client_address(request: Request) -> str:
+    """The address research runs are rate limited by (ADR-010)."""
+    if settings.is_vercel():
+        for header in VERCEL_CLIENT_IP_HEADERS:
+            value = request.headers.get(header, "").split(",")[0].strip()
+            if _is_ip_address(value):
+                return value
+    return request.client.host if request.client else UNKNOWN_CLIENT
+
+
+def _is_ip_address(value: str) -> bool:
+    try:
+        ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _format_wait(seconds: int) -> str:
+    minutes = max(1, math.ceil(seconds / 60))
+    if minutes < 120:
+        return f"{minutes} minute{'s' if minutes != 1 else ''}"
+    return f"{math.ceil(minutes / 60)} hours"
+
+
 def _run_research(
     graph: Any,
     thread_id: str,
@@ -111,6 +152,7 @@ def _run_research(
     provider: Optional[str],
     emit: Callable[[str], None],
     cancelled: threading.Event,
+    started: Optional[float] = None,
 ) -> Optional[str]:
     """Runs one turn of the pipeline in a worker thread, emitting progress SSE chunks.
 
@@ -118,8 +160,11 @@ def _run_research(
     release the run's thread and slot before the client learns the run is over. Returns
     None once `cancelled` is set (the client disconnected): the node already running
     finishes, and the checkpoint stays at the last completed node.
+
+    `started` is when the request arrived (time.monotonic()), so the deadline also covers the
+    graph build and rate limit check that ran before the pipeline (ADR-010). Defaults to now.
     """
-    started = time.monotonic()
+    started = time.monotonic() if started is None else started
     config = {"configurable": {"thread_id": thread_id}}
     try:
         # The override must wrap the whole run so every agent's LLM call sees it.
@@ -160,7 +205,12 @@ def _run_research(
         return format_sse(EVENT_ERROR, {"message": PIPELINE_FAILURE_MESSAGE})
 
 
-def _start_research(graph: Any, request: ResearchRequest, on_finish: Callable[[], None]) -> "_RunStream":
+def _start_research(
+    graph: Any,
+    request: ResearchRequest,
+    on_finish: Callable[[], None],
+    started: Optional[float] = None,
+) -> "_RunStream":
     """Starts the run now and returns the stream of its SSE chunks.
 
     Starting here, not when the response body is first read, guarantees `on_finish` runs
@@ -179,7 +229,9 @@ def _start_research(graph: Any, request: ResearchRequest, on_finish: Callable[[]
     def worker() -> None:
         final_chunk: Optional[str] = None
         try:
-            final_chunk = _run_research(graph, str(request.thread_id), request.query, request.provider, emit, cancelled)
+            final_chunk = _run_research(
+                graph, str(request.thread_id), request.query, request.provider, emit, cancelled, started
+            )
         finally:
             try:
                 # Released before the final chunk, so a client that sends its next turn the
@@ -259,7 +311,10 @@ class _RunStreamResponse(StreamingResponse):
             await self._run_stream.aclose()
 
 
-def create_api(graph_factory: Callable[[], Any] = create_research_graph) -> FastAPI:
+def create_api(
+    graph_factory: Callable[[], Any] = create_research_graph,
+    rate_limiter_factory: Callable[[], RateLimiter] = create_rate_limiter,
+) -> FastAPI:
     api = FastAPI(title="ResearchFlow AI", docs_url=None, redoc_url=None, openapi_url=None)
 
     # One compiled graph per process: its checkpointer holds conversation state (ADR-007).
@@ -284,6 +339,16 @@ def create_api(graph_factory: Callable[[], Any] = create_research_graph) -> Fast
                 graph_holder["graph"] = graph_factory()
             return graph_holder["graph"]
 
+    # Built after the graph, so on Postgres it reuses the pool the checkpointer opened.
+    limiter_lock = threading.Lock()
+    limiter_holder: dict = {}
+
+    def get_rate_limiter() -> RateLimiter:
+        with limiter_lock:
+            if "limiter" not in limiter_holder:
+                limiter_holder["limiter"] = rate_limiter_factory()
+            return limiter_holder["limiter"]
+
     @api.get("/api/providers", response_model=ProvidersResponse)
     def list_providers() -> ProvidersResponse:
         configured = get_configured_providers()
@@ -299,7 +364,9 @@ def create_api(graph_factory: Callable[[], Any] = create_research_graph) -> Fast
         return SessionResponse(thread_id=str(uuid.uuid4()))
 
     @api.post("/api/research")
-    async def research(request: ResearchRequest) -> _RunStreamResponse:
+    async def research(request: ResearchRequest, http_request: Request) -> _RunStreamResponse:
+        # The run deadline counts from here, so the work before the pipeline starts is in budget.
+        started = time.monotonic()
         if request.provider is not None and request.provider not in get_configured_providers():
             raise HTTPException(status_code=400, detail=PROVIDER_NOT_CONFIGURED_MESSAGE)
         thread_id = str(request.thread_id)
@@ -311,18 +378,31 @@ def create_api(graph_factory: Callable[[], Any] = create_research_graph) -> Fast
             active_threads.add(thread_id)
         try:
             graph = await run_in_threadpool(get_graph)
-        except CheckpointerUnavailableError as exc:
+            # Counted last, so a request refused for any other reason spends no allowance (ADR-010).
+            limiter = await run_in_threadpool(get_rate_limiter)
+            decision = await run_in_threadpool(limiter.check, client_address(http_request))
+        except (CheckpointerUnavailableError, RateLimitUnavailableError) as exc:
             finish_run(thread_id)
             # Specifics go to the server log only; nothing is cached, so the next request retries.
+            # A limiter outage refuses the run rather than letting it through unmetered.
             logger.error("Research unavailable: %s", exc)
             raise HTTPException(status_code=503, detail=STORAGE_UNAVAILABLE_MESSAGE) from None
         except BaseException:
             finish_run(thread_id)
             raise
+        if not decision.allowed:
+            finish_run(thread_id)
+            logger.info("Research rate limited (%s limit)", decision.scope)
+            template = GLOBAL_RATE_LIMITED_MESSAGE if decision.scope == SCOPE_GLOBAL else CLIENT_RATE_LIMITED_MESSAGE
+            raise HTTPException(
+                status_code=429,
+                detail=template.format(wait=_format_wait(decision.retry_after_seconds)),
+                headers={"Retry-After": str(decision.retry_after_seconds)},
+            )
         # Once started, the worker releases the thread and its slot when the run ends, even
         # after a disconnect; if it cannot start, nothing else will, so release here.
         try:
-            events = _start_research(graph, request, on_finish=lambda: finish_run(thread_id))
+            events = _start_research(graph, request, on_finish=lambda: finish_run(thread_id), started=started)
         except BaseException:
             finish_run(thread_id)
             raise

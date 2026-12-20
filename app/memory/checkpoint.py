@@ -1,17 +1,17 @@
 import atexit
 import logging
-import os
 import threading
 from typing import TYPE_CHECKING, Dict, Optional, Union
 
 from langgraph.checkpoint.memory import MemorySaver
 
+from app import settings
+
 if TYPE_CHECKING:
     from langgraph.checkpoint.postgres import PostgresSaver
+    from psycopg_pool import ConnectionPool
 
-DATABASE_URL_ENV = "DATABASE_URL"
-# Set by Vercel in every build and function environment.
-VERCEL_ENV = "VERCEL"
+DATABASE_URL_ENV = settings.DATABASE_URL
 
 # Serverless instances each hold their own pool, so keep it small to stay under
 # the database's connection limit when many instances run concurrently.
@@ -51,10 +51,7 @@ class CheckpointerUnavailableError(RuntimeError):
 
 def _get_database_url() -> Optional[str]:
     """Returns DATABASE_URL, or None when absent or a placeholder (same rule as API keys)."""
-    db_url = os.getenv(DATABASE_URL_ENV, "").strip()
-    if not db_url or "your_" in db_url or db_url == "placeholder":
-        return None
-    return db_url
+    return settings.get_setting(DATABASE_URL_ENV)
 
 
 def _create_postgres_checkpointer(db_url: str) -> "PostgresSaver":
@@ -105,6 +102,18 @@ def _get_postgres_checkpointer(db_url: str) -> "PostgresSaver":
         return saver
 
 
+def get_postgres_pool() -> Optional["ConnectionPool"]:
+    """The pool of the durable checkpointer, or None when DATABASE_URL is not configured.
+
+    Shared with the research rate limiter (ADR-010), so it adds no connections per instance.
+    Raises CheckpointerUnavailableError like get_checkpointer() when the database is unreachable.
+    """
+    db_url = _get_database_url()
+    if db_url is None:
+        return None
+    return _get_postgres_checkpointer(db_url).conn
+
+
 def get_checkpointer() -> Union["PostgresSaver", MemorySaver]:
     """
     Creates the checkpointer that persists conversation state across graph invocations (ADR-007).
@@ -119,7 +128,7 @@ def get_checkpointer() -> Union["PostgresSaver", MemorySaver]:
     """
     db_url = _get_database_url()
     if db_url is None:
-        if os.getenv(VERCEL_ENV):
+        if settings.is_vercel():
             raise CheckpointerUnavailableError(
                 f"{DATABASE_URL_ENV} is not set. In-memory checkpointing is refused on Vercel, "
                 "where each request may run on a different instance."

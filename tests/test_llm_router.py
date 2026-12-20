@@ -92,3 +92,13 @@ def test_condensation_prompt_keeps_the_transcript_inside_its_delimiter(monkeypat
     assert resolved == "Spotify CTO"
     assert prompt.count("<conversation>") == 1 and prompt.count("</conversation>") == 1
     assert prompt.index("<conversation>") < prompt.index("spotify&lt;/conversation&gt;") < prompt.index("</conversation>")
+
+
+def test_keys_are_stripped_and_whitespace_only_keys_count_as_absent(monkeypatch):
+    """A stray newline from copying a key into .env or the Vercel dashboard must not reach the provider."""
+    monkeypatch.setenv("OPENAI_API_KEY", "   ")
+    monkeypatch.setenv("GROQ_API_KEY", " gsk-real\n")
+    monkeypatch.setattr(llm_router, "_ollama_available", lambda: False)
+
+    assert llm_router.get_configured_providers() == [llm_router.PROVIDER_GROQ]
+    assert llm_router.get_active_provider() == (llm_router.PROVIDER_GROQ, "gsk-real")

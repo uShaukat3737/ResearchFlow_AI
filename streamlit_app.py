@@ -4,11 +4,13 @@ import sys
 import uuid
 
 import streamlit as st
-from dotenv import load_dotenv
 from langchain_core.messages import HumanMessage
 
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
-load_dotenv()
+
+from app.settings import load_environment
+
+load_environment()
 
 from app.graph.builder import create_research_graph
 from app.memory.checkpoint import CheckpointerUnavailableError

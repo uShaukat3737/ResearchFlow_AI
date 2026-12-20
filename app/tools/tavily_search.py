@@ -1,7 +1,8 @@
-import os
 import logging
 from typing import List, Dict, Any
 from tavily import TavilyClient
+
+from app import settings
 
 logger = logging.getLogger(__name__)
 
@@ -18,10 +19,9 @@ def exec_tavily_search(query: str) -> List[Dict[str, Any]]:
     it falls back to high-quality mock data for robust testing and demoing.
     FALLBACK: mock results carry MOCK_RESULT_FLAG so callers can detect them.
     """
-    api_key = os.getenv("TAVILY_API_KEY", "")
-    
-    # Check if we have a valid key (not empty, not placeholder)
-    if api_key and "your_" not in api_key and api_key != "placeholder":
+    # Absent, blank and template values count as missing.
+    api_key = settings.get_setting(settings.TAVILY_API_KEY)
+    if api_key:
         try:
             client = TavilyClient(api_key=api_key)
             # Fetch up to 5 results

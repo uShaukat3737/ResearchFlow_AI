@@ -13,7 +13,7 @@ def _raise_unavailable():
 def test_cli_reports_checkpointer_failure_without_traceback(monkeypatch, capsys):
     import main
 
-    monkeypatch.setattr(main, "load_dotenv", lambda: None)
+    monkeypatch.setattr(main, "load_environment", lambda: False)
     # select_llm_provider writes LLM_PROVIDER; register it so monkeypatch restores it afterwards.
     monkeypatch.setenv("LLM_PROVIDER", "groq")
     monkeypatch.setattr("builtins.input", lambda _prompt="": "2")

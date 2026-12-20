@@ -1,7 +1,6 @@
 import os
 import sys
 import uuid
-from dotenv import load_dotenv
 from langchain_core.messages import HumanMessage, AIMessage
 
 # Add the project root to sys.path to ensure correct imports
@@ -9,6 +8,7 @@ sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 
 from app.graph.builder import create_research_graph
 from app.memory.checkpoint import CheckpointerUnavailableError
+from app.settings import load_environment
 
 def print_banner():
     print("=" * 65)
@@ -41,8 +41,8 @@ def select_llm_provider():
 
 
 def main():
-    # Load .env file
-    load_dotenv()
+    # Load .env from the project root (shell variables win)
+    load_environment()
     
     print_banner()
     select_llm_provider()

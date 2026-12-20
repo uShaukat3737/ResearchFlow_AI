@@ -5,12 +5,15 @@ Local development: `.venv/bin/uvicorn api.index:app --reload --port 8000`
 import os
 import sys
 
-from dotenv import load_dotenv
-
 # Make the project-root `app` package importable regardless of the runtime's working directory.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# Local runs read .env; on Vercel the file is excluded and project env vars are used instead.
-load_dotenv()
+
+from app.settings import load_environment, log_configuration_problems  # noqa: E402
+
+# Local runs read .env; on Vercel the file is not deployed and the project's Environment
+# Variables are used instead. Problems are logged once per cold start, values never.
+load_environment()
+log_configuration_problems()
 
 from app.server.api import create_api  # noqa: E402
 

@@ -29,18 +29,22 @@ npm test && npm run typecheck && npm run build
 
 ## Required Environment Variables
 
-Set in `.env` (optional — agents fall back to mock data when absent):
+Copy `.env.example` to `.env` (gitignored, never deployed; shell variables win). On Vercel, set them as project Environment Variables. All are optional locally — agents fall back to mock data when absent. `app/settings.py` is the only module that names, loads (`load_environment()`) and checks (`find_configuration_problems()`) them; read variables through `settings.get_setting()`, never `os.getenv`.
 
 ```
 OPENAI_API_KEY=sk-proj-...   # Used by default (gpt-4o-mini; synthesis uses gpt-4o)
 ANTHROPIC_API_KEY=sk-ant-... # Alternative provider (claude-3-5-haiku; synthesis uses claude-3-5-sonnet)
 GEMINI_API_KEY=AIza...       # Alternative provider (gemini-2.0-flash)
+GROQ_API_KEY=gsk_...         # Alternative provider (GROQ_MODEL, default llama-3.3-70b-versatile)
 TAVILY_API_KEY=tvly-...      # Used by the Research Agent for web search
-LLM_PROVIDER=openai          # Override provider selection (openai, anthropic, google)
-DATABASE_URL=postgresql://... # Optional: durable PostgresSaver checkpointer (ADR-007); MemorySaver when absent
+LLM_PROVIDER=openai          # Override provider selection (openai, anthropic, google, groq, ollama — ollama local only)
+OLLAMA_MODEL=llama3.1        # Optional local Ollama model
+DATABASE_URL=postgresql://... # Durable PostgresSaver checkpointer (ADR-007); MemorySaver when absent locally, required on Vercel
+RESEARCH_LIMIT_PER_CLIENT_PER_HOUR=20 # Rate limit per client address (ADR-010); 0 disables
+RESEARCH_LIMIT_PER_DAY=500   # Global daily cap on research runs (ADR-010); 0 disables
 ```
 
-Any key value containing `"your_"` or equal to `"placeholder"` is treated as absent and triggers mock fallback.
+Any value that is blank, contains `"your_"` or equals `"placeholder"` is treated as absent and triggers mock fallback. `VERCEL` is set by Vercel itself.
 
 ## Architecture
 
@@ -107,7 +111,7 @@ Each agent is `run_*(state: ResearchAssistantState) -> dict` returning only upda
 └── commons/
     ├── architecture-overview.md
     ├── adr-template.md
-    └── decisions/                            # ADR-000 through ADR-006
+    └── decisions/                            # ADR-000 through ADR-010
 ```
 
 Invoke `langgraph-assistant-reviewer` after any change to `app/agents/`, `app/graph/`, `app/schemas/`, or `app/prompts/`. Resolve all CRITICAL/HIGH findings before moving to the next phase.
@@ -118,4 +122,4 @@ Always write a failing test before any implementation. Run `.venv/bin/python -m 
 
 ### Test Count
 
-164 tests covering: state schema contracts, all 4 agent unit tests (including auth error propagation, mock fallback and its `used_mock` signal, edge cases), routing logic, integration end-to-end paths, thread isolation, prompt security delimiters, the Postgres checkpointer, LLM/search timeouts, and the HTTP API (streaming, concurrency guards, deadlines, client disconnects).
+238 tests covering: research rate limiting (per-client and global limits, Postgres counters — 3 run only with `TEST_DATABASE_URL` set to a disposable database), environment configuration (`.env` loading, placeholder rule, configuration checks, the `.env.example` template), state schema contracts, all 4 agent unit tests (including auth error propagation, mock fallback and its `used_mock` signal, edge cases), routing logic, integration end-to-end paths, thread isolation, prompt security delimiters, the Postgres checkpointer, LLM/search timeouts, and the HTTP API (streaming, concurrency guards, deadlines, client disconnects).

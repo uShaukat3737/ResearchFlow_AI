@@ -195,3 +195,19 @@ def test_postgres_checkpointer_is_reused_per_database_url(monkeypatch):
     assert first is second
     assert third is not first
     assert _CountingPool.created == 2
+
+
+def test_get_postgres_pool_is_none_without_database_url(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    assert checkpoint.get_postgres_pool() is None
+
+
+def test_get_postgres_pool_shares_the_checkpointer_pool(monkeypatch):
+    """The rate limiter uses the same small pool, so it adds no connections per instance."""
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:secret@db.example.com/research")
+    _use_fake_postgres(monkeypatch, _FakePool, _FakePostgresSaver)
+
+    pool = checkpoint.get_postgres_pool()
+
+    assert isinstance(pool, _FakePool)
+    assert pool is checkpoint.get_checkpointer().conn

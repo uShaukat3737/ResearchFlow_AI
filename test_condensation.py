@@ -1,5 +1,5 @@
-import dotenv
-dotenv.load_dotenv()
+from app.settings import load_environment
+load_environment()
 from app.utils.llm_router import get_llm
 from langchain_core.messages import HumanMessage, AIMessage
 
