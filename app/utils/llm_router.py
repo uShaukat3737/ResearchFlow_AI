@@ -14,6 +14,7 @@ from app.settings import (  # noqa: F401
     PROVIDER_KEY_SETTINGS,
     PROVIDER_OLLAMA,
     PROVIDER_OPENAI,
+    PROVIDER_OPENROUTER,
 )
 
 logger = logging.getLogger(__name__)
@@ -74,6 +75,9 @@ def get_active_provider() -> Tuple[Optional[str], Optional[str]]:
     anthropic_key = settings.get_setting(settings.ANTHROPIC_API_KEY)
     has_anthropic = anthropic_key is not None
 
+    openrouter_key = settings.get_setting(settings.OPENROUTER_API_KEY)
+    has_openrouter = openrouter_key is not None
+
     google_key = settings.get_setting(settings.GEMINI_API_KEY)
     has_google = google_key is not None
 
@@ -87,6 +91,8 @@ def get_active_provider() -> Tuple[Optional[str], Optional[str]]:
         return PROVIDER_OPENAI, openai_key
     elif override == PROVIDER_ANTHROPIC and has_anthropic:
         return PROVIDER_ANTHROPIC, anthropic_key
+    elif override == PROVIDER_OPENROUTER and has_openrouter:
+        return PROVIDER_OPENROUTER, openrouter_key
     elif override == PROVIDER_GOOGLE and has_google:
         return PROVIDER_GOOGLE, google_key
     elif override == PROVIDER_GROQ and has_groq:
@@ -97,6 +103,8 @@ def get_active_provider() -> Tuple[Optional[str], Optional[str]]:
         return PROVIDER_OPENAI, openai_key
     elif has_anthropic:
         return PROVIDER_ANTHROPIC, anthropic_key
+    elif has_openrouter:
+        return PROVIDER_OPENROUTER, openrouter_key
     elif has_google:
         return PROVIDER_GOOGLE, google_key
     elif has_groq:
@@ -153,13 +161,32 @@ def get_llm(temperature: float = 0.0, is_synthesis: bool = False):
             max_retries=LLM_MAX_RETRIES,
         )
         
+    elif provider == PROVIDER_OPENROUTER:
+        from langchain_openai import ChatOpenAI
+        # OpenRouter - using cheapest models available
+        # DeepSeek V4.1 Flash is ultra-cheap (~$0.0000034 per 1M input tokens)
+        model_name = "deepseek/deepseek-v4.1-flash-1214" if is_synthesis else "deepseek/deepseek-v4.1-flash-1214"
+        logger.info(f"LLM Router: Instantiating OpenRouter model '{model_name}'")
+        return ChatOpenAI(
+            model=model_name,
+            temperature=temperature,
+            api_key=api_key,
+            base_url="https://openrouter.ai/api/v1",
+            default_headers={
+                "HTTP-Referer": "https://researchflow-ai.vercel.app",
+                "X-Title": "ResearchFlow AI",
+            },
+            timeout=timeout,
+            max_retries=LLM_MAX_RETRIES,
+        )
+        
     elif provider == PROVIDER_GOOGLE:
         from langchain_google_genai import ChatGoogleGenerativeAI
         model_name = "gemini-3.8-flash"
         logger.info(f"LLM Router: Instantiating Google ChatGoogleGenerativeAI model '{model_name}'")
+        # Note: gemini-3.8-flash ignores temperature (uses fixed sampling defaults)
         return ChatGoogleGenerativeAI(
             model=model_name,
-            temperature=temperature,
             google_api_key=api_key,
             timeout=timeout,
             max_retries=LLM_MAX_RETRIES,
