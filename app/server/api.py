@@ -39,6 +39,7 @@ from app.utils.llm_router import (
     PROVIDER_GROQ,
     PROVIDER_OLLAMA,
     PROVIDER_OPENAI,
+    PROVIDER_OPENROUTER,
     get_active_provider,
     get_configured_providers,
     provider_override,
@@ -50,6 +51,7 @@ logger = logging.getLogger(__name__)
 PROVIDER_LABELS = {
     PROVIDER_OPENAI: "OpenAI",
     PROVIDER_ANTHROPIC: "Anthropic",
+    PROVIDER_OPENROUTER: "OpenRouter",
     PROVIDER_GOOGLE: "Google Gemini",
     PROVIDER_GROQ: "Groq",
     PROVIDER_OLLAMA: "Ollama (local)",
