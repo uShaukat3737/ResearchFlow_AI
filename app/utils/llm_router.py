@@ -155,7 +155,7 @@ def get_llm(temperature: float = 0.0, is_synthesis: bool = False):
         
     elif provider == PROVIDER_GOOGLE:
         from langchain_google_genai import ChatGoogleGenerativeAI
-        model_name = "gemini-2.0-flash"
+        model_name = "gemini-3.8-flash"
         logger.info(f"LLM Router: Instantiating Google ChatGoogleGenerativeAI model '{model_name}'")
         return ChatGoogleGenerativeAI(
             model=model_name,
